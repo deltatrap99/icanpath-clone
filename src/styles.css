@@ -363,3 +363,14 @@ body.band-911 .instr{font-size:24px}
 .conf-detail summary{cursor:pointer;display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-height:44px}
 .conf-detail[open]{min-width:220px}
 .legal h2{font-size:18px;margin:1em 0 .2em}.legal p{line-height:1.6}
+
+/* ---------- in-page confirmation dialog ---------- */
+.ican-dialog-backdrop{position:fixed;inset:0;background:#09266599;display:flex;align-items:center;justify-content:center;padding:16px;z-index:100}
+.ican-dialog{width:min(100%,460px);margin:0;box-shadow:0 18px 50px #09266555}
+.ican-dialog h2{margin:0 0 8px}
+.ican-dialog p{margin:0 0 12px}
+.ican-dialog input{width:100%;margin:6px 0 4px}
+.ican-dialog-actions{justify-content:flex-end;margin-top:16px}
+.portal-class-box{gap:8px 16px}.portal-class-choice{margin:0}
+#portal-accounts summary{cursor:pointer}
+#portal-accounts h3{margin:20px 0 8px}

@@ -5,6 +5,9 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../src/option-2/school-service.js', import.meta.url), 'utf8');
 const evidenceSource = await readFile(new URL('../src/option-2/school-evidence.js', import.meta.url), 'utf8');
 const analysisSource = await readFile(new URL('../src/option-2/school-analysis.js', import.meta.url), 'utf8');
+const accountsSource = await readFile(new URL('../src/portal-accounts.js', import.meta.url), 'utf8');
+// One shared store stands in for the browser's saved demo data, so reloads keep the accounts.
+const demoStore = { db: {}, save() {} };
 const storage = new Map([['ip_session', 'existing-assessment-session']]);
 let now = Date.parse('2026-11-17T08:00:00Z'), blockedWrites = false;
 class Clock extends Date { static now() { return now; } }
@@ -13,7 +16,7 @@ const sessionStorage = {
   setItem: (key, value) => { if (blockedWrites) throw new Error('Storage unavailable'); storage.set(key, value); },
   removeItem: key => storage.delete(key),
 };
-function boot() { const context = vm.createContext({ window: {}, sessionStorage, Date: Clock }); for (const module of [evidenceSource, analysisSource, source]) vm.runInContext(module, context); return context.window.ICanSchoolService; }
+function boot() { const context = vm.createContext({ window: { ICanDemo: demoStore }, sessionStorage, Date: Clock }); for (const module of [evidenceSource, analysisSource, accountsSource, source]) vm.runInContext(module, context); return context.window.ICanSchoolService; }
 const service = boot();
 assert.equal(service.session(), null);
 assert.throws(() => service.report(), error => error.code === 'unauthorized');
@@ -80,20 +83,24 @@ assert.equal(boot().report({ class_name: '10 Lí' }).summary.total, 32, 'Reloads
 const teachers = service.teacherAccounts();
 const assignedClasses = ['10 Lí', '10 Toán', '10 Anh', '11 Lí', '11 Toán', '11 Anh', '12 Lí', '12 Toán', '12 Anh'];
 assert.deepEqual(Array.from(teachers, teacher => teacher.class_name), assignedClasses);
-assert.equal(new Set(teachers.map(teacher => teacher.password)).size, teachers.length);
+assert(teachers.every(teacher => teacher.password === undefined && teacher.pass_hash === undefined), 'The directory must never expose passwords or hashes');
+// Passwords cannot be read back, so each teacher receives a fresh one that is shown only once.
+const passwords = new Map(teachers.map(teacher => [teacher.username, service.resetTeacherPassword(teacher.username).password]));
+assert.equal(new Set(passwords.values()).size, teachers.length);
+assert(!JSON.stringify(demoStore.db).includes([...passwords.values()][0]), 'Stored accounts must not contain a password');
 assert.throws(() => service.login('gv01', 'demo123'), error => error.code === 'invalid_credentials');
-assert.throws(() => service.login('gv01', teachers[1].password), error => error.code === 'invalid_credentials');
+assert.throws(() => service.login('gv01', passwords.get('gv02')), error => error.code === 'invalid_credentials');
 assert.equal(service.session().role, 'school', 'An invalid login must not change the active role');
 for (const [index, teacher] of teachers.entries()) {
   assert.equal(teacher.username, 'gv' + String(index + 1).padStart(2, '0'));
   assert.equal(teacher.grade, Number(assignedClasses[index].slice(0, 2)));
-  const viewer = service.login(' ' + teacher.username.toUpperCase() + ' ', teacher.password);
+  const viewer = service.login(' ' + teacher.username.toUpperCase() + ' ', passwords.get(teacher.username));
   assert.equal(viewer.school.name, whole.school.name);
   assert.equal(viewer.role, 'teacher');
   assert.equal(viewer.class_name, assignedClasses[index]);
   assert.equal(viewer.account, teacher.username);
   assert.equal(viewer.password, undefined);
-  assert(!storage.get('ip_school_session_v1').includes(teacher.password));
+  assert(!storage.get('ip_school_session_v1').includes(passwords.get(teacher.username)));
   assert.throws(() => service.teacherAccounts(), error => error.code === 'forbidden');
   const own = service.report();
   assert.equal(own.summary.total, 32);
@@ -106,7 +113,7 @@ for (const [index, teacher] of teachers.entries()) {
   assert.throws(() => service.report({ class_name: assignedClasses[(index + 1) % assignedClasses.length] }), error => error.code === 'forbidden');
   assert.throws(() => service.report({ grade: teacher.grade === 11 ? 10 : 11 }), error => error.code === 'forbidden');
 }
-service.login(teachers[0].username, teachers[0].password);
+service.login(teachers[0].username, passwords.get(teachers[0].username));
 const savedTeacher = JSON.parse(storage.get('ip_school_session_v1'));
 storage.set('ip_school_session_v1', JSON.stringify({ ...savedTeacher, role: 'school', grade: 11, class_name: '11 Lí' }));
 assert.equal(service.session().role, 'teacher');
@@ -115,6 +122,49 @@ service.logout();
 assert.throws(() => service.report(), error => error.code === 'unauthorized');
 service.login('chuyenhungyen', 'demo123');
 assert.equal(service.report().summary.total, 288);
+
+// A teacher can be assigned several classes. Class names ignore case and spacing.
+const multi = service.createTeacher({ username: 'co.lan', classes: ['10 lí', ' 11 TOÁN ', '12 anh'] });
+assert.deepEqual([...multi.account.classes], ['10 Lí', '11 Toán', '12 Anh']);
+assert.throws(() => service.createTeacher({ username: 'co.lan', classes: ['10 Lí'] }), error => error.code === 'account_exists');
+assert.throws(() => service.createTeacher({ username: 'co.sai', classes: ['9Z9'] }), error => error.code === 'unknown_class');
+assert.throws(() => service.createTeacher({ username: 'co.rong', classes: [] }), error => error.code === 'classes_required');
+assert.throws(() => service.createTeacher({ username: 'A', classes: ['10 Lí'] }), error => error.code === 'invalid_username');
+assert(!JSON.stringify(service.teacherAccounts()).includes(multi.password));
+service.logout();
+const lan = service.login('co.lan', multi.password);
+assert.deepEqual([...lan.classes], ['10 Lí', '11 Toán', '12 Anh']);
+assert.equal(lan.class_name, '');
+const lanReport = service.report();
+assert.equal(lanReport.summary.total, 96);
+assert.equal(lanReport.summary.classes, 3);
+assert.deepEqual([...lanReport.classrooms], ['10 Lí', '11 Toán', '12 Anh']);
+assert.deepEqual([...lanReport.grades], [10, 11, 12]);
+assert.equal(lanReport.scope.label, 'Tất cả lớp phụ trách');
+assert.equal(service.report({ class_name: '11 toán' }).summary.total, 32);
+assert.equal(service.report({ grade: 12 }).summary.total, 32);
+assert.throws(() => service.report({ class_name: '10 Toán' }), error => error.code === 'forbidden');
+assert.throws(() => service.report({ grade: 10, class_name: '11 Toán' }));
+assert.throws(() => service.teacherAccounts(), error => error.code === 'forbidden');
+assert.throws(() => service.createTeacher({ username: 'x.y.z', classes: ['10 Lí'] }), error => error.code === 'forbidden');
+// Resetting a password ends the old one, revoking ends the account and its open session.
+service.logout(); service.login('chuyenhungyen', 'demo123');
+const renewed = service.resetTeacherPassword('co.lan');
+assert.notEqual(renewed.password, multi.password);
+service.logout();
+assert.throws(() => service.login('co.lan', multi.password), error => error.code === 'invalid_credentials');
+service.login('co.lan', renewed.password);
+const open = storage.get('ip_school_session_v1');
+service.logout(); service.login('chuyenhungyen', 'demo123');
+service.updateTeacherClasses('co.lan', ['12 Anh']);
+service.revokeTeacher('co.lan');
+assert.throws(() => service.revokeTeacher('chuyenhungyen'), error => error.code === 'account_not_found');
+assert(!service.teacherAccounts().some(teacher => teacher.username === 'co.lan'));
+storage.set('ip_school_session_v1', open);
+assert.equal(service.session(), null, 'A revoked account must lose its open session');
+service.logout();
+assert.throws(() => service.login('co.lan', renewed.password), error => error.code === 'invalid_credentials');
+service.login('chuyenhungyen', 'demo123');
 
 now += 8 * 3600000 + 1;
 assert.equal(service.session(), null);
@@ -125,4 +175,4 @@ assert.throws(() => service.report(), error => error.code === 'unauthorized');
 storage.set('ip_school_session_v1', 'invalid json'); assert.equal(service.session(), null);
 storage.set('ip_school_session_v1', JSON.stringify({ account: 'chuyenhungyen', school_id: 'another-school', expires_at: now + 1000 })); assert.equal(service.session(), null);
 assert.equal(storage.get('ip_session'), 'existing-assessment-session', 'School authentication must not alter assessment sessions');
-console.log('School portal checks passed: school and nine teacher logins, classroom boundaries, isolated sessions, 288 students, grade/class/skill aggregates, tied ranks, search, pagination and expiry.');
+console.log('School portal checks passed: school and nine teacher logins, multi-class teachers, one-time passwords, revocation, classroom boundaries, isolated sessions, 288 students, grade/class/skill aggregates, tied ranks, search, pagination and expiry.');

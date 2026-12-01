@@ -9,26 +9,22 @@
   const SKILLS = { overall: 'Tổng thể', L: 'Nghe', R: 'Đọc', S: 'Nói', W: 'Viết' };
   const names = ['Bồ Quốc Tuấn', 'Nguyễn Minh Anh', 'Trần Khánh Linh', 'Lê Hải Đăng', 'Phạm Ngọc Hà', 'Vũ Đức Minh', 'Đỗ Phương Anh', 'Hoàng Gia Bảo', 'Nguyễn Thảo Vy', 'Trần Nhật Nam', 'Lê Thu Trang', 'Phạm Quang Huy', 'Đặng Ngọc Mai', 'Vũ Hoàng Long', 'Nguyễn Thanh Tâm', 'Trần Bảo Ngọc', 'Đỗ Minh Khang', 'Lê Khánh Chi', 'Hoàng Tuấn Kiệt', 'Phạm Hà My', 'Nguyễn Anh Quân', 'Trần Phương Thảo', 'Vũ Minh Đức', 'Lê Ngọc Hân', 'Đặng Thành Đạt', 'Đỗ Khánh Ngân', 'Phạm Việt Anh', 'Nguyễn Mai Anh', 'Trần Duy Khánh', 'Hoàng Minh Châu', 'Lê Đức Anh', 'Vũ Thanh Trúc'];
   const classroomNames = GRADES.flatMap(grade => ['Lí', 'Toán', 'Anh'].map(subject => `${grade} ${subject}`));
-  const schoolAccount = { username: 'chuyenhungyen', name: 'Tài khoản nhà trường', role: 'school', password: 'demo123' };
-  const teachers = [
-    ['01', '10 Lí', 'S6BTeNxxzE'],
-    ['02', '10 Toán', 'eNWv6N3WQU'],
-    ['03', '10 Anh', 'Ee74CKBeNP'],
-    ['04', '11 Lí', '6ASQcgjnR5'],
-    ['05', '11 Toán', 'uEW6GZ7yfd'],
-    ['06', '11 Anh', '6tjQ5pRY5U'],
-    ['07', '12 Lí', 'zMy4f58gtX'],
-    ['08', '12 Toán', 'qx39BxWzUM'],
-    ['09', '12 Anh', 'i5hVU8pRML'],
-  ].map(([number, className, password]) => ({
-    username: 'gv' + number,
-    name: 'Giáo viên ' + number,
-    role: 'teacher',
-    grade: Number(className.slice(0, 2)),
-    class_name: className,
-    password,
-  }));
-  const accounts = new Map([schoolAccount, ...teachers].map(account => [account.username, account]));
+  // Seeded accounts keep only salted hashes. The school account can reset any teacher password to receive a new one.
+  const accountsApi = window.ICanPortalAccounts;
+  if (!accountsApi) throw new Error('Load portal-accounts.js before school-service.js');
+  const seeded = [
+    ['chuyenhungyen', 'Tài khoản nhà trường', 'school', '', 'h1:147634f86a1f9b'],
+    ['gv01', 'Giáo viên 01', 'teacher', '10 Lí', 'h1:027bdeab40d3c2'],
+    ['gv02', 'Giáo viên 02', 'teacher', '10 Toán', 'h1:09182dfd7fbfb8'],
+    ['gv03', 'Giáo viên 03', 'teacher', '10 Anh', 'h1:0a0cee8e198dd9'],
+    ['gv04', 'Giáo viên 04', 'teacher', '11 Lí', 'h1:19696c662c7b54'],
+    ['gv05', 'Giáo viên 05', 'teacher', '11 Toán', 'h1:1829122a01d524'],
+    ['gv06', 'Giáo viên 06', 'teacher', '11 Anh', 'h1:0a76761df97fa3'],
+    ['gv07', 'Giáo viên 07', 'teacher', '12 Lí', 'h1:11e4f2e0299cf8'],
+    ['gv08', 'Giáo viên 08', 'teacher', '12 Toán', 'h1:0d23b9bba4a5c4'],
+    ['gv09', 'Giáo viên 09', 'teacher', '12 Anh', 'h1:09abef4d5db3a1'],
+  ].map(([username, name, role, className, pass_hash]) => ({ school_id: SCHOOL.id, username, name, role, classes: className ? [className] : [], grades: [], pass_hash }));
+  accountsApi.register({ seeds: seeded, classes: schoolId => schoolId === SCHOOL.id ? classroomNames : null });
   const round = value => Math.round(value * 10) / 10;
   // These bands generate coherent fixture labels, not a scoring rule for real assessments.
   const fixtureLevel = score => LEVELS[[20, 40, 55, 70, 85].filter(cut => score >= cut).length];
@@ -42,48 +38,100 @@
     return { id: `HY-${classIndex + 1}-${String(index + 1).padStart(3, '0')}`, school_id: SCHOOL.id, name: classIndex === 0 ? name : index === 0 ? ['Nguyễn Bảo An', 'Trần Minh Phúc', 'Lê Nhật Anh', 'Phạm Khánh Hòa', 'Đặng Minh Tuệ', 'Vũ Quỳnh Anh', 'Đỗ Gia Huy', 'Hoàng Thanh Bình'][classIndex - 1] : name, grade: Number(className.slice(0, 2)), class_name: className, skills, overall: { score, cefr: fixtureLevel(score) } };
   }));
   const clone = value => JSON.parse(JSON.stringify(value));
-  const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  const normalize = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  const classKey = accountsApi.classKey;
+  const gradeOf = accountsApi.gradeOf;
+  const FIXTURE_ID = /^HY-\d+-\d+$/;
   function fail(message, code = 'invalid_request') { throw Object.assign(new Error(message), { code }); }
+  // The illustrative Hưng Yên cohort, or the completed assessments saved for a school in this browser.
+  function sourceFor(schoolId) {
+    if (schoolId === SCHOOL.id) return { school: { ...SCHOOL }, fixture: true, grades: [...GRADES], classrooms: [...classroomNames], students: cohort };
+    const real = window.ICanDemo?.portalCohort?.(schoolId);
+    if (!real) fail('Chưa tìm thấy dữ liệu của trường được cấp quyền, thầy cô vui lòng liên hệ người phụ trách ICANPath.', 'forbidden');
+    const classrooms = [...new Map([...(real.classes || []), ...real.students.map(student => student.class_name)].map(name => [classKey(name), name])).values()].sort((a, b) => (gradeOf(a) || 0) - (gradeOf(b) || 0) || a.localeCompare(b, 'vi', { numeric: true }));
+    return { school: { ...real.school }, fixture: false, grades: [...new Set(real.students.map(student => student.grade))].sort((a, b) => a - b), classrooms, students: real.students };
+  }
+  // The classes a teacher may open: the assigned classes plus every class of an assigned grade, limited to classes that exist.
+  function allowedClasses(account, source) {
+    return source.classrooms.filter(name => (account.classes || []).some(item => classKey(item) === classKey(name)) || (account.grades || []).includes(gradeOf(name)));
+  }
+  function viewerFor(account) {
+    const source = sourceFor(account.school_id);
+    const viewer = { school: source.school, school_id: account.school_id, name: account.name, account: account.username, role: account.role };
+    if (account.role === 'teacher') {
+      viewer.classes = allowedClasses(account, source);
+      viewer.grades = [...new Set(viewer.classes.map(gradeOf))].sort((a, b) => a - b);
+      viewer.grade = viewer.grades.length === 1 ? viewer.grades[0] : null;
+      viewer.class_name = viewer.classes.length === 1 ? viewer.classes[0] : '';
+    }
+    return viewer;
+  }
   function session() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
-      const account = accounts.get(saved?.account);
+      const account = saved && accountsApi.get(saved.account);
       const now = Date.now();
-      if (!account || saved.school_id !== SCHOOL.id || !Number.isFinite(saved.expires_at) || saved.expires_at <= now || saved.expires_at > now + SESSION_DURATION) return null;
-      const viewer = { school: { ...SCHOOL }, name: account.name, account: account.username, role: account.role };
-      if (account.role === 'teacher') {
-        viewer.grade = account.grade;
-        viewer.class_name = account.class_name;
-      }
-      return viewer;
+      if (!account || account.active === false || saved.school_id !== account.school_id || !Number.isFinite(saved.expires_at) || saved.expires_at <= now || saved.expires_at > now + SESSION_DURATION) return null;
+      return viewerFor(account);
     } catch { return null; }
   }
   function login(username, password) {
-    const account = accounts.get(String(username).trim().toLowerCase());
-    if (!account || account.password !== password) fail('Tên đăng nhập hoặc mật khẩu chưa đúng, thầy cô vui lòng kiểm tra và thử lại.', 'invalid_credentials');
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ school_id: SCHOOL.id, account: account.username, expires_at: Date.now() + SESSION_DURATION }));
+    const account = accountsApi.verify(username, password);
+    if (!account) fail('Tên đăng nhập hoặc mật khẩu chưa đúng, thầy cô vui lòng kiểm tra và thử lại.', 'invalid_credentials');
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ school_id: account.school_id, account: account.username, expires_at: Date.now() + SESSION_DURATION }));
     return session();
   }
   function logout() { sessionStorage.removeItem(SESSION_KEY); }
-  function teacherAccounts() {
-    if (session()?.role !== 'school') fail('Vui lòng dùng tài khoản nhà trường để xem danh sách tài khoản giáo viên.', 'forbidden');
-    return teachers.map(account => ({ ...account }));
+  function requireSchool() {
+    const viewer = session();
+    if (viewer?.role !== 'school') fail('Vui lòng dùng tài khoản nhà trường để quản lý tài khoản giáo viên.', 'forbidden');
+    return viewer;
   }
-  function report({ grade = '', class_name = '', skill = 'overall', school_id = SCHOOL.id } = {}) {
+  function ownTeacher(viewer, username) {
+    const account = accountsApi.get(username);
+    if (!account || account.school_id !== viewer.school_id || account.role !== 'teacher' || account.active === false) fail('Không tìm thấy tài khoản giáo viên này trong trường.', 'account_not_found');
+    return account;
+  }
+  function teacherAccounts() {
+    const viewer = requireSchool();
+    const source = sourceFor(viewer.school_id);
+    return accountsApi.list(viewer.school_id).filter(account => account.role === 'teacher' && account.active).map(account => {
+      const classes = allowedClasses(account, source);
+      return { ...account, classes, class_name: classes.join(', '), grade: gradeOf(classes[0]) };
+    });
+  }
+  function schoolClasses() { const viewer = requireSchool(); return sourceFor(viewer.school_id).classrooms; }
+  // Passwords are returned only here, once, when a teacher account is created or reset.
+  function createTeacher({ username, classes, name } = {}) { const viewer = requireSchool(); return accountsApi.create({ school_id: viewer.school_id, role: 'teacher', username, classes, name }); }
+  function resetTeacherPassword(username) { const viewer = requireSchool(); ownTeacher(viewer, username); return accountsApi.reset(viewer.school_id, username); }
+  function revokeTeacher(username) { const viewer = requireSchool(); ownTeacher(viewer, username); return accountsApi.revoke(viewer.school_id, username); }
+  function updateTeacherClasses(username, classes) { const viewer = requireSchool(); ownTeacher(viewer, username); return accountsApi.update(viewer.school_id, username, { classes }); }
+  function report({ grade = '', class_name = '', skill = 'overall', school_id = '' } = {}) {
     const viewer = session();
     if (!viewer) fail('Thầy cô vui lòng đăng nhập để xem báo cáo.', 'unauthorized');
-    if (school_id !== SCHOOL.id) fail('Tài khoản này chỉ xem được dữ liệu của trường được cấp quyền.', 'forbidden');
-    const classRestricted = viewer.role === 'teacher';
-    if (classRestricted) {
-      if ((grade !== '' && Number(grade) !== viewer.grade) || (class_name && class_name !== viewer.class_name)) {
-        fail(`Tài khoản của thầy cô được cấp quyền xem báo cáo lớp ${viewer.class_name}.`, 'forbidden');
+    if (school_id && school_id !== viewer.school_id) fail('Tài khoản này chỉ xem được dữ liệu của trường được cấp quyền.', 'forbidden');
+    const source = sourceFor(viewer.school_id);
+    const teacher = viewer.role === 'teacher';
+    const reachable = teacher ? viewer.classes : source.classrooms;
+    const reachableGrades = [...new Set(reachable.map(gradeOf))].sort((a, b) => a - b);
+    const requestedGrade = grade === '' || grade == null ? '' : Number(grade);
+    const requestedClass = String(class_name || '').trim();
+    // Class names are matched without regard to case or spacing, so 6A1 and 6a1 are one class.
+    const chosen = requestedClass ? source.classrooms.find(name => classKey(name) === classKey(requestedClass)) : '';
+    if (teacher) {
+      const list = viewer.classes.join(', ');
+      if ((requestedClass && !viewer.classes.includes(chosen)) || (requestedGrade !== '' && !reachableGrades.includes(requestedGrade))) {
+        fail(viewer.classes.length === 1 ? `Tài khoản của thầy cô được cấp quyền xem báo cáo lớp ${list}.` : `Tài khoản của thầy cô được cấp quyền xem báo cáo các lớp ${list}.`, 'forbidden');
       }
-      grade = viewer.grade;
-      class_name = viewer.class_name;
     }
-    if ((grade !== '' && !GRADES.includes(Number(grade))) || !Object.hasOwn(SKILLS, skill)) fail('Phạm vi hoặc kỹ năng chưa hợp lệ, thầy cô vui lòng chọn lại bộ lọc.');
-    if (class_name && (!classroomNames.includes(class_name) || (grade !== '' && !class_name.startsWith(String(grade) + ' ')))) fail('Lớp học chưa thuộc khối đã chọn, thầy cô vui lòng chọn lại lớp.');
-    const selected = clone(cohort.filter(student => (!grade || student.grade === Number(grade)) && (!class_name || student.class_name === class_name)));
+    if ((requestedGrade !== '' && !source.grades.includes(requestedGrade)) || !Object.hasOwn(SKILLS, skill)) fail('Phạm vi hoặc kỹ năng chưa hợp lệ, thầy cô vui lòng chọn lại bộ lọc.');
+    if (requestedClass && (!chosen || (requestedGrade !== '' && gradeOf(chosen) !== requestedGrade))) fail('Lớp học chưa thuộc khối đã chọn, thầy cô vui lòng chọn lại lớp.');
+    let gradeScope = requestedGrade;
+    if (chosen) gradeScope = gradeOf(chosen);
+    else if (teacher && gradeScope === '' && reachableGrades.length === 1) gradeScope = reachableGrades[0];
+    const scopeClasses = chosen ? [chosen] : reachable.filter(name => gradeScope === '' || gradeOf(name) === gradeScope);
+    const inScope = new Set(scopeClasses.map(classKey));
+    const selected = clone(source.students.filter(student => inScope.has(classKey(student.class_name))));
     selected.sort((a, b) => (skill === 'overall' ? b.overall.score - a.overall.score : b.skills[skill].score - a.skills[skill].score) || a.name.localeCompare(b.name, 'vi') || a.id.localeCompare(b.id));
     let lastScore, rank = 0;
     const students = selected.map((student, index) => {
@@ -96,7 +144,11 @@
     const histogram = [0, 20, 40, 60, 80].map(low => ({ low, high: low + 20, count: students.filter(student => student.score >= low && (low === 80 ? student.score <= 100 : student.score < low + 20)).length }));
     const popular = [...levels].sort((a, b) => b.count - a.count || LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level))[0];
     const atB1 = students.filter(student => LEVELS.indexOf(student.cefr) >= 3).length;
-    return { school: { ...SCHOOL }, scope: { grade: grade ? Number(grade) : null, class_name, skill, prose: class_name ? 'lớp ' + class_name : grade ? 'khối ' + grade : 'toàn trường', label: class_name ? 'Lớp ' + class_name : grade ? 'Khối ' + grade : 'Toàn trường' }, grades: classRestricted ? [grade] : [...GRADES], classrooms: classRestricted ? [class_name] : classroomNames.filter(name => !grade || name.startsWith(String(grade) + ' ')), summary: { total: students.length, average: round(students.reduce((sum, student) => sum + student.score, 0) / (students.length || 1)), popular, at_b1: atB1, at_b1_percent: round(atB1 * 100 / (students.length || 1)), classes: new Set(students.map(student => student.class_name)).size }, levels, histogram, students, diagnostics: window.ICanSchoolAnalysis.report(students) };
+    const wholeAssigned = teacher && !chosen && gradeScope === '' && scopeClasses.length > 1;
+    const prose = chosen ? 'lớp ' + chosen : wholeAssigned ? 'các lớp phụ trách' : scopeClasses.length === 1 && teacher ? 'lớp ' + scopeClasses[0] : gradeScope !== '' ? 'khối ' + gradeScope : teacher ? 'các lớp phụ trách' : 'toàn trường';
+    const label = chosen ? 'Lớp ' + chosen : wholeAssigned ? 'Tất cả lớp phụ trách' : scopeClasses.length === 1 && teacher ? 'Lớp ' + scopeClasses[0] : gradeScope !== '' ? 'Khối ' + gradeScope : teacher ? 'Các lớp phụ trách' : 'Toàn trường';
+    const diagnostics = source.fixture ? window.ICanSchoolAnalysis.report(students) : window.ICanSchoolAnalysis.aggregate(students, []);
+    return { school: { ...source.school }, scope: { grade: gradeScope === '' ? null : gradeScope, class_name: chosen || (teacher && scopeClasses.length === 1 ? scopeClasses[0] : ''), classes: scopeClasses, skill, prose, label }, grades: teacher ? reachableGrades : [...source.grades], classrooms: reachable.filter(name => gradeScope === '' || gradeOf(name) === gradeScope), summary: { total: students.length, average: round(students.reduce((sum, student) => sum + student.score, 0) / (students.length || 1)), popular, at_b1: atB1, at_b1_percent: round(atB1 * 100 / (students.length || 1)), classes: new Set(students.map(student => classKey(student.class_name))).size }, levels, histogram, students, diagnostics };
   }
   function page(students, { search = '', level = '', current = 1, size = 10 } = {}) {
     const term = normalize(search);
@@ -121,7 +173,7 @@
     const student = cohortReport.students.find(item => item.id === studentId);
     if (!student) fail('Học sinh chưa thuộc phạm vi báo cáo đang chọn, thầy cô vui lòng kiểm tra lại lớp hoặc khối.', 'student_not_found');
     if (group && !group.criterion.affected_ids.includes(studentId)) fail('Học sinh chưa có minh chứng khớp với lỗi đang chọn, thầy cô vui lòng quay lại danh sách.', 'student_not_affected');
-    const responses = new Map(window.ICanSchoolEvidence.responsesFor(student).map(record => [record.task_id, record]));
+    const responses = new Map((FIXTURE_ID.test(student.id) ? window.ICanSchoolEvidence.responsesFor(student) : []).map(record => [record.task_id, record]));
     const evidence = window.ICanSchoolEvidence.tasks.map(task => {
       const value = responses.get(task.id)?.value;
       const valid = (task.kind === 'choice' ? Object.keys(task.options) : ['met', 'needs_support']).includes(value);
@@ -130,5 +182,5 @@
     });
     return { report: cohortReport, student, context_error: group?.criterion || null, evidence };
   }
-  window.ICanSchoolService = { login, logout, session, teacherAccounts, report, page, errorReport, studentReport, skills: { ...SKILLS }, levels: [...LEVELS] };
+  window.ICanSchoolService = { login, logout, session, teacherAccounts, schoolClasses, createTeacher, resetTeacherPassword, revokeTeacher, updateTeacherClasses, report, page, errorReport, studentReport, skills: { ...SKILLS }, levels: [...LEVELS] };
 })();

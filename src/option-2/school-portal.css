@@ -197,23 +197,36 @@
   padding: .15rem .35rem;
   overflow-wrap: anywhere;
 }
-.identity-option2 .school-teacher-password summary {
-  display: inline-flex;
-  align-items: center;
-  gap: .3rem;
-  min-height: 44px;
-  cursor: pointer;
-  font-weight: 800;
-  color: var(--identity-primary);
-}
-.identity-option2 .school-teacher-password summary::-webkit-details-marker { display: none; }
-.identity-option2 .school-teacher-password[open] summary > svg { transform: rotate(180deg); }
-.identity-option2 .school-teacher-password code { display: table; margin-bottom: .4rem; }
 @media (max-width: 600px) {
   .identity-option2 .school-filter-panel.school-teacher-filter { grid-template-columns: minmax(0, 1fr); }
   .identity-option2 .school-teacher-results-heading h2 { font-size: 1.2rem; }
   .identity-option2 .school-teacher-table { font-size: .8rem; }
   .identity-option2 .school-teacher-table th,
   .identity-option2 .school-teacher-table td { padding-left: .35rem; padding-right: .35rem; }
-  .identity-option2 .school-teacher-password summary > svg { display: none; }
-}
+  }
+
+/* Teacher accounts: several classes per teacher, one-time password, in-page confirmation. */
+.identity-option2 .school-teacher-classes { display: flex; flex-wrap: wrap; gap: .4rem; }
+.identity-option2 .school-class-chip { display: inline-flex; align-items: center; min-height: 2rem; padding: .1rem .7rem; border: 1px solid var(--blue-b); border-radius: 999px; background: var(--blue-l); color: var(--blue-t); font-weight: 700; font-size: .85rem; text-decoration: none; }
+.identity-option2 .school-teacher-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.identity-option2 .school-inline-confirm { display: inline-flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.identity-option2 .school-inline-question { font-size: .85rem; color: var(--ink-strong); font-weight: 700; }
+.identity-option2 .school-teacher-editor { margin-top: .75rem; display: grid; gap: .6rem; }
+.identity-option2 .school-class-choices { display: flex; flex-wrap: wrap; gap: .5rem; }
+.identity-option2 .school-class-choice { display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .75rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; font-weight: 600; color: var(--ink); }
+.identity-option2 .school-class-choice:has(input:checked) { border-color: var(--blue-d); background: var(--blue-l); color: var(--blue-t); }
+.identity-option2 .school-class-choice input { width: 1.05rem; height: 1.05rem; margin: 0; }
+.identity-option2 .school-teacher-form { display: grid; gap: .6rem; max-width: 44rem; }
+.identity-option2 .school-teacher-form h3 { margin: 0; color: var(--ink-strong); }
+.identity-option2 .school-teacher-form p { margin: 0; color: var(--muted); }
+.identity-option2 .school-teacher-form input[type=text] { max-width: 22rem; }
+.identity-option2 .school-teacher-form button[type=submit] { justify-self: start; }
+.identity-option2 .school-field-label { font-weight: 700; color: var(--ink-strong); }
+.identity-option2 .school-teacher-message { margin: 0 0 1rem; padding: .7rem 1rem; border-radius: 12px; background: #FFF1F0; color: #9B2C2C; font-weight: 600; }
+.identity-option2 .school-credential-notice { border-color: #B7E4C7; background: #F2FBF5; margin-bottom: 1.25rem; }
+.identity-option2 .school-credential-line { display: flex; flex-wrap: wrap; gap: .4rem .75rem; align-items: center; }
+.identity-option2 .school-credential-line code { font-size: 1.05rem; padding: .25rem .6rem; background: #fff; border: 1px solid #B7E4C7; border-radius: 8px; user-select: all; }
+.identity-option2 .school-credential-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .5rem; }
+@media (max-width: 640px) { .identity-option2 .school-teacher-table td:last-child { min-width: 11rem; } }
+.identity-option2 .school-teacher-editor[hidden], .identity-option2 .school-teacher-message[hidden] { display: none; }
+.identity-option2 .school-teacher-results-heading p { margin: .35rem 0 0; font-size: 1rem; color: var(--muted); font-weight: 500; }

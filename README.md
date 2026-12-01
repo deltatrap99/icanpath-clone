@@ -1,6 +1,6 @@
 # ICan Path, bản clone
 
-Bản clone giao diện website https://icanpath.duckmind.ai/#/ và các luồng trong video tham chiếu. Giữ nguyên HTML tạo từ JavaScript, CSS, font Nunito, hình linh vật và các bố cục responsive từ website gốc. Phần dịch vụ được dựng độc lập bằng JavaScript chạy trên trình duyệt.
+Bản clone giao diện website https://icanpath.duckmind.ai/#/ và các luồng trong video tham chiếu. Trang chủ `/` là bản nhận diện ICANPath hiện hành với linh vật Peri. Bản nhận diện cũ có con cáo đã được gỡ khỏi route `/`, và `/option-2/` chuyển hướng về `/`. Giữ nguyên HTML tạo từ JavaScript, CSS, font Nunito, hình linh vật và các bố cục responsive từ website gốc. Phần dịch vụ được dựng độc lập bằng JavaScript chạy trên trình duyệt.
 
 ## Chạy trên máy
 
@@ -14,11 +14,11 @@ Mở http://localhost:4173. Đóng gói bản tĩnh bằng `npm run build`, ki�
 
 Khi triển khai trên Vercel, cấu hình trong `vercel.json` sẽ chạy lệnh build và xuất bản thư mục `dist`. Repository GitHub dùng nhánh `main` cho bản production, còn các nhánh khác có thể tạo bản xem trước qua kết nối Git của Vercel.
 
-## Phương án nhận diện thứ hai
+## Nhận diện ICANPath
 
-Mở `/option-2/` để xem phương án ICANPath Open Horizons theo bảng nhận diện được cung cấp. Hệ hình ảnh dùng con đường đi lên qua các cột mốc, với Peri đồng hành qua ba giai đoạn Hiểu mình, Rèn kỹ năng và Mở tương lai. Nền tảng hiện dùng logo ICAN gốc trong `src/option-2/assets/ican-logo.png`, giữ nguyên hình dáng, màu sắc và tỷ lệ của thương hiệu. Biểu tượng ứng dụng trong `ican-icon.svg` dùng hình con người và tia sáng của ICAN. Màu giao diện là `#3155D9`, đi cùng điểm nhấn san hô và nền xanh nhạt. Logo ICAN được dùng trên cả hai phương án, gồm trang chủ, khai báo thông tin, bài đánh giá, báo cáo, bài học và khu GE.
+Trang `/` dùng phương án ICANPath Open Horizons theo bảng nhận diện được cung cấp. Hệ hình ảnh dùng con đường đi lên qua các cột mốc, với Peri đồng hành qua ba giai đoạn Hiểu mình, Rèn kỹ năng và Mở tương lai. Nền tảng hiện dùng logo ICAN gốc trong `src/option-2/assets/ican-logo.png`, giữ nguyên hình dáng, màu sắc và tỷ lệ của thương hiệu. Biểu tượng ứng dụng trong `ican-icon.svg` dùng hình con người và tia sáng của ICAN. Màu giao diện là `#3155D9`, đi cùng điểm nhấn san hô và nền xanh nhạt. Logo ICAN được dùng trên cả hai phương án, gồm trang chủ, khai báo thông tin, bài đánh giá, báo cáo, bài học và khu GE.
 
-Phương án đầu tiên vẫn ở `/`. Hai phương án dùng chung dịch vụ demo và dữ liệu đã lưu trên cùng trình duyệt. Đường dẫn chia sẻ và mã QR giữ đúng phương án đang sử dụng. Mã học sinh dùng thử là `E8YYZD`, áp dụng cho khối 3 đến khối 11.
+Mã học sinh dùng thử là `E8YYZD`, áp dụng cho khối 3 đến khối 11.
 
 `src/option-2/identity.js` cung cấp giao diện trang chủ và các điểm tích hợp nhận diện, `identity.css` chỉ áp dụng cho body có lớp `identity-option2`. Các tài nguyên nằm trong `src/option-2/assets/`, hướng dẫn sử dụng nhận diện được lưu trong `docs/brand-guidelines.md`.
 
@@ -30,11 +30,17 @@ Phần bài học option 2 có Peri đồng hành trong từ vựng, ngữ pháp
 
 ## Không gian nhà trường
 
-Phương án 2 có tab **Nhà trường** tại `/option-2/#/school-portal`. Tài khoản trải nghiệm là `chuyenhungyen`, mật khẩu `demo123`. Bộ dữ liệu minh họa của THPT Chuyên Hưng Yên gồm 288 học sinh thuộc chín lớp của khối 10, 11 và 12. Lớp **10 Lí** có 32 học sinh, **Bồ Quốc Tuấn** dẫn đầu với 96,8 điểm tổng thể. Khối 12 chỉ thuộc bộ dữ liệu báo cáo minh họa, phạm vi bài kiểm tra hiện có vẫn là lớp 3 đến lớp 11.
+Trang có tab **Nhà trường** tại `/#/school-portal`. Tài khoản trải nghiệm là `chuyenhungyen`, mật khẩu `demo123`. Bộ dữ liệu minh họa của THPT Chuyên Hưng Yên gồm 288 học sinh thuộc chín lớp của khối 10, 11 và 12. Lớp **10 Lí** có 32 học sinh, **Bồ Quốc Tuấn** dẫn đầu với 96,8 điểm tổng thể. Khối 12 chỉ thuộc bộ dữ liệu báo cáo minh họa, phạm vi bài kiểm tra hiện có vẫn là lớp 3 đến lớp 11.
 
 Các bộ lọc khối, lớp và kỹ năng cập nhật đồng bộ số liệu, phân bố CEFR, phổ điểm và thứ hạng. Người dùng có thể chọn cột CEFR để lọc danh sách, tìm tên không dấu, phân trang và mở kết quả bốn kỹ năng của từng học sinh. Điểm bằng nhau có cùng thứ hạng. Phiên nhà trường lưu riêng trong `sessionStorage`, không thay đổi phiên học sinh hay nhân viên GE. Đây là luồng đăng nhập và dữ liệu minh họa phía trình duyệt, không phải hệ thống xác thực máy chủ cho hồ sơ học sinh thật.
 
-Trong mục **Tài khoản giáo viên**, tài khoản nhà trường xem mã và mật khẩu riêng của từng lớp. Chín tài khoản `gv01` đến `gv09` được gán sẵn theo thứ tự 10 Lí, 10 Toán, 10 Anh, 11 Lí, 11 Toán, 11 Anh, 12 Lí, 12 Toán và 12 Anh. Giáo viên đăng nhập cùng đường dẫn Nhà trường và vào thẳng báo cáo của lớp phụ trách. Bộ lọc kỹ năng, danh sách học sinh gặp lỗi và báo cáo cá nhân đều lấy dữ liệu trong lớp đã gán. Luồng kiểm thử lưu cấu hình gán lớp trong mã nguồn và không đồng bộ tài khoản học sinh thật.
+Trong mục **Tài khoản giáo viên**, tài khoản nhà trường cấp, sửa lớp phụ trách, đặt lại mật khẩu và thu hồi tài khoản giáo viên. Một giáo viên có thể phụ trách nhiều lớp. Giáo viên đăng nhập cùng đường dẫn Nhà trường và thấy báo cáo gộp của tất cả lớp được giao, kèm bộ chọn để xem từng lớp, còn các lớp khác bị chặn. Bộ lọc kỹ năng, danh sách học sinh gặp lỗi và báo cáo cá nhân đều lấy dữ liệu trong các lớp đã gán. Chín tài khoản `gv01` đến `gv09` được gán sẵn theo thứ tự 10 Lí, 10 Toán, 10 Anh, 11 Lí, 11 Toán, 11 Anh, 12 Lí, 12 Toán và 12 Anh.
+
+Mật khẩu giáo viên không bao giờ nằm trong mã trang hay trong dữ liệu lưu. Hệ thống chỉ giữ giá trị băm, và mật khẩu mới chỉ hiện đúng một lần khi cấp hoặc đặt lại. Muốn đăng nhập các tài khoản `gv01` đến `gv09`, hãy đăng nhập tài khoản nhà trường, mở **Tài khoản giáo viên** rồi chọn **Đặt lại mật khẩu**. Tên lớp được so khớp không phân biệt hoa thường và khoảng trắng, nên `6A1` và `6a1` là một lớp. Giá trị băm trong trình duyệt không phải là bảo mật thật, hệ thống thật cần kiểm tra mật khẩu ở máy chủ.
+
+### Tài khoản cổng trường cho trường có bài làm thật
+
+Quản trị viên mở **Trường** rồi chọn **Cấp và quản lý tài khoản cổng trường** để cấp, cập nhật lớp, đặt lại mật khẩu hoặc thu hồi tài khoản nhà trường và giáo viên. Danh sách lớp lấy từ bài làm đã lưu của chính trường đó, hoặc chọn trường minh họa THPT Chuyên Hưng Yên. Tài khoản của một trường thật xem báo cáo từ các bài làm đã hoàn thành trên trình duyệt này, gồm cả bài làm mới. Với trường thật, phần phân tích lỗi chưa có minh chứng từng hoạt động nên các mục này hiện trống. API nằm ở `/api/admin/portal-accounts` trong `src/demo-staff.js`, logic tài khoản ở `src/portal-accounts.js`, và `scripts/check-portal-accounts.mjs` kiểm tra luồng này.
 
 Các module `school-service.js`, `school-charts.js`, `school-rankings.js` và `school-portal.js` quản lý dữ liệu, biểu đồ, bảng xếp hạng và màn hình. `scripts/check-school-portal.mjs` kiểm tra phiên đăng nhập, phạm vi trường, tổng hợp số liệu, tìm kiếm, phân trang và thứ hạng.
 
@@ -50,6 +56,7 @@ Thầy cô có thể chọn từng lỗi để mở danh sách đúng các học
 | Học sinh, khối 3–11 | `/#/join/E8YYZD` · mã `E8YYZD` |
 | Mã bổ sung | `DEMO01` (khối 6–9), `K7P2QX` (khối 3–5) |
 | Báo cáo mẫu | `/#/r/demo-result` |
+| Nhà trường | `/#/school-portal` · user `chuyenhungyen` · password `demo123` |
 | Nhân viên | `/#/staff` · user `GE Demo` hoặc `staff` · password `demo123` |
 | Quản trị | `/#/staff` · user `admin` · password `demo123` |
 | Báo cáo trường | `/#/school/demo-school` |

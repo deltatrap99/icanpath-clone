@@ -1,5 +1,9 @@
 {
   "framework": null,
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "redirects": [
+    { "source": "/option-2", "destination": "/" },
+    { "source": "/option-2/", "destination": "/" }
+  ]
 }

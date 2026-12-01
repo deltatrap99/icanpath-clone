@@ -8,6 +8,7 @@ const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/option-2' || url.pathname === '/option-2/') { res.writeHead(302, { Location: '/' + url.hash }); res.end(); return; }
     const path = resolve(root, '.' + decodeURIComponent(url.pathname));
     if (path !== root && !path.startsWith(root + sep)) { res.writeHead(403); res.end(); return; }
     const file = (await stat(path)).isDirectory() ? resolve(path, 'index.html') : path;

@@ -43,7 +43,33 @@ function svg(tag, attrs, ...kids) {
   return el;
 }
 function mount(...nodes) { $app.replaceChildren(...nodes.flat(Infinity).filter((n) => n != null && n !== false)); window.scrollTo(0, 0); }
+// Dates are stored as 2026-10-29 and shown as 29/10/2026. This is the date of the test round, not the day the student sat it.
+const vnDate = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || ''); };
 function toast(msg, ms = 3200) { const t = document.getElementById('toast'); t.textContent = copyText(msg); t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
+// In-page confirmation. The browser's confirm() and prompt() can be blocked or hidden, so they are never used.
+// Without a field it resolves to true or false. With a field it resolves to the typed text, or null when cancelled.
+function askDialog({ title, message, confirmLabel = 'Xác nhận', cancelLabel = 'Hủy', danger = false, field = null } = {}) {
+  return new Promise((resolve) => {
+    const previous = document.activeElement;
+    const input = field ? h('input', { type: 'text', id: 'ican-dialog-input', autocomplete: 'off', value: field.value || '' }) : null;
+    const cancelValue = field ? null : false;
+    const close = (value) => { document.removeEventListener('keydown', onKey, true); overlay.remove(); if (previous && previous.focus) previous.focus(); resolve(value); };
+    const accept = () => close(input ? input.value.trim() : true);
+    const onKey = (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); close(cancelValue); }
+      else if (event.key === 'Enter' && input && document.activeElement === input) { event.preventDefault(); accept(); }
+    };
+    const confirmButton = h('button', { type: 'button', class: danger ? 'btn-bad' : '', onclick: accept }, confirmLabel);
+    const overlay = h('div', { class: 'ican-dialog-backdrop', onclick: (event) => { if (event.target === overlay) close(cancelValue); } },
+      h('div', { class: 'ican-dialog card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ican-dialog-title' },
+        h('h2', { id: 'ican-dialog-title' }, title), h('p', {}, message),
+        field ? h('label', { for: 'ican-dialog-input' }, field.label) : null, input,
+        h('div', { class: 'row ican-dialog-actions' }, h('button', { type: 'button', class: 'btn2', onclick: () => close(cancelValue) }, cancelLabel), confirmButton)));
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(overlay);
+    (input || confirmButton).focus();
+  });
+}
 function setBand(band) { document.body.classList.remove('band-35', 'band-68', 'band-911'); if (band) document.body.classList.add('band-' + band.replace('-', '')); }
 function setMode(mode) { document.body.classList.remove('mode-site', 'mode-focus', 'mode-console', 'mode-school'); document.body.classList.add('mode-' + mode); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -224,7 +250,7 @@ async function joinPage(code) {
         h('div', { class: 'steps', style: 'flex:1;margin:0', role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': 4, 'aria-valuenow': step + 1 },
           titles.map((t, i) => h('div', { class: 'step' + (i === step ? ' cur' : i < step ? ' done' : '') }, `${i + 1}. ${t}`)))),
       h('div', { class: 'lesson-body slide-in' },
-        h('div', { class: 'qmeta' }, `${info.school_name}, Ngày ${info.test_date}, Bước ${step + 1}/4`),
+        h('div', { class: 'qmeta' }, `${info.school_name}, đợt kiểm tra ngày ${vnDate(info.test_date)}, bước ${step + 1}/4`),
         h('h1', { class: 'instr' }, titles[step]), ...body),
       footBar(step > 0 ? h('button', { class: 'btn2', onclick: () => { step--; render(); } }, '← Quay lại') : null,
         step < 3 ? h('button', { class: 'btn-lg btn-block', onclick: next }, 'Tiếp tục') : h('button', { class: 'btn-lg btn-block', id: 'start-assessment', onclick: submit }, 'Bắt đầu đánh giá'))));
@@ -321,7 +347,7 @@ function lessonTop() {
   return [
     IDENTITY?.lessonBrand(h),
     h('div', { class: 'lesson-top' },
-      h('a', { class: 'lesson-x', href: '#/', 'aria-label': 'Tạm rời bài (bài làm được lưu)', onclick: (e) => { if (!confirm('Em có muốn tạm rời bài kiểm tra không? Tiến độ sẽ được lưu để em tiếp tục trên thiết bị này.')) e.preventDefault(); } }, '✕'),
+      h('a', { class: 'lesson-x', href: '#/', 'aria-label': 'Tạm rời bài (bài làm được lưu)', onclick: async (e) => { e.preventDefault(); if (await askDialog({ title: 'Tạm rời bài kiểm tra', message: 'Em có muốn tạm rời bài kiểm tra không? Tiến độ sẽ được lưu để em tiếp tục trên thiết bị này.', confirmLabel: 'Tạm rời bài', cancelLabel: 'Ở lại làm bài' })) location.hash = '#/'; } }, '✕'),
       h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Tiến độ phần ' + secName(v.section), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, h('span', { style: `width:${Math.max(pct, 3)}%` })),
       v.band === '3-5' ? h('span', { id: 'stars', class: 'stars', title: 'Sao chăm chỉ' }, '⭐ ' + T.stars) : null,
       v.band === '3-5' ? h('button', { class: 'mute', 'aria-label': sfxMuted() ? 'Bật âm thanh trò chơi' : 'Tắt âm thanh trò chơi', 'aria-pressed': sfxMuted() ? 'true' : 'false',
@@ -416,7 +442,7 @@ function renderMcq() {
     kids ? null : h('p', { class: 'small muted center', style: 'margin-top:14px' }, 'Em có thể nhấn phím từ 1 đến 4 để chọn đáp án, rồi nhấn Enter để gửi câu trả lời.'));
   mount(lesson(body, footBar([
     h('button', { class: 'btn-text small', onclick: () => answerMcq(it.id, -1) }, 'Em không biết'),
-    h('button', { class: 'btn-ghost small', onclick: () => { if (confirm('Em có muốn kết thúc phần hiện tại và chuyển sang phần tiếp theo của bài kiểm tra không?')) advanceSection(); } }, `Bỏ qua phần ${secName(v.section)}`)], check)));
+    h('button', { class: 'btn-ghost small', onclick: async () => { if (await askDialog({ title: `Bỏ qua phần ${secName(v.section)}`, message: 'Em có muốn kết thúc phần hiện tại và chuyển sang phần tiếp theo của bài kiểm tra không?', confirmLabel: 'Kết thúc phần này', cancelLabel: 'Ở lại làm bài' })) advanceSection(); } }, `Bỏ qua phần ${secName(v.section)}`)], check)));
   tick();
 }
 /** SPEC 12: pressing "Bắt đầu đánh giá" is the confirmation; marketing opt-in is separate and unchecked by default. */
@@ -679,7 +705,11 @@ function renderSpeaking() {
   if (!pickMime() || !navigator.mediaDevices) cards.unshift(h('div', { class: 'card tint-red' }, h('span', { class: 'badge bad' }, 'Trình duyệt không hỗ trợ ghi âm. Em hãy dùng Chrome/Safari bản mới hoặc bấm "Sang phần Viết".')));
   mount(lesson([h('div', { class: 'qmeta' }, '🎤 Nói'), h('div', { class: 'instr' }, 'Ghi âm câu trả lời của em'), IDENTITY?.activityGuide(h, 'S'), ...cards],
     footBar(h('span', { class: 'muted small' }, 'Bản ghi âm được xử lý trên thiết bị của em. Phần Nói chưa được chấm bằng AI.'),
-      h('button', { class: 'btn-lg btn-block', onclick: () => { stopRecorder(false); advanceSection(); } }, 'Sang phần Viết →'))));
+      h('button', { class: 'btn-lg btn-block', onclick: async () => {
+        const recorded = (v.tasks || []).some((t) => t.status === 'scored' || t.status === 'pending' || ['done', 'sending'].includes(T.pending.get(t.id)?.state));
+        if (!recorded && !(await askDialog({ title: 'Em chưa ghi âm câu nào', message: 'Nếu em bỏ qua phần Nói, báo cáo sẽ chưa có kết quả cho kỹ năng này. Em có muốn sang phần Viết ngay không?', confirmLabel: 'Sang phần Viết', cancelLabel: 'Ở lại ghi âm' }))) return;
+        stopRecorder(false); advanceSection();
+      } }, 'Sang phần Viết →'))));
   tick();
 }
 async function toggleRecord(task, btn, timeEl, maxS) {
@@ -729,7 +759,7 @@ function renderWriting() {
   ta.value = saved;
   const upd = () => { const n = (ta.value.match(/[A-Za-z'’-]+/g) || []).length; count.textContent = `${n} từ (gợi ý ${t.payload.min_words}–${t.payload.max_words})`; count.className = 'badge ' + (n >= t.payload.min_words ? 'ok' : 'warn'); sessionStorage.setItem('ip_w_' + t.id, ta.value); };
   ta.oninput = upd; upd();
-  const btn = h('button', { class: 'btn-lg btn-block', onclick: () => { if (!ta.value.trim() && !confirm('Em chưa nhập nội dung cho bài viết, em có muốn tiếp tục nộp bài không?')) return; submitWriting(ta.value, false, btn); } }, t.status === 'error' ? '↻ Thử chấm lại' : '📨 Nộp bài viết');
+  const btn = h('button', { class: 'btn-lg btn-block', onclick: async () => { if (!ta.value.trim() && !(await askDialog({ title: 'Em chưa viết gì', message: 'Em chưa nhập nội dung cho bài viết, em có muốn tiếp tục nộp bài không?', confirmLabel: 'Vẫn nộp bài', cancelLabel: 'Quay lại viết' }))) return; submitWriting(ta.value, false, btn); } }, t.status === 'error' ? '↻ Thử chấm lại' : '📨 Nộp bài viết');
   mount(lesson([h('div', { class: 'qmeta' }, '✍️ Viết'), ctxChips(t.payload), h('div', { class: 'instr' }, t.payload.genre === 'story' && t.payload.image ? 'Nhìn 3 tranh và kể lại câu chuyện' : t.payload.image ? 'Nhìn tranh và viết' : 'Viết bằng tiếng Anh'), IDENTITY?.activityGuide(h, 'W'), h('div', { class: 'q-stem' }, t.payload.prompt), picture(t.payload.image, t.payload.genre === 'story' ? 'sm story' : 'sm'),
     t.payload.prompt_vi ? IDENTITY ? h('div', { class: 'peri-writing-prompt' }, h('span', { class: 'peri-guide-label' }, 'Gợi ý chủ đề'), h('p', {}, t.payload.prompt_vi)) : h('div', { class: 'listen-row' }, fox('study', null, { width: 70, height: 77, style: 'width:70px;flex:none' }), h('div', { class: 'bubble' }, '🇻🇳 ' + t.payload.prompt_vi)) : null, ta],
   footBar(count, btn), true));
@@ -861,7 +891,7 @@ async function resultPage(token, query = new URLSearchParams()) {
       h('button', { class: 'btn2', onclick: () => window.print() }, 'In / Lưu PDF')));
   const hero = h('section', { class: 'card hero result-hero' },
     fox(low ? 'study' : 'cheer', 'fox'),
-    h('div', {}, h('div', { class: 'qmeta' }, `${r.student.school_name}, Lớp ${r.student.class_name || r.student.grade}, ${r.student.test_date}`),
+    h('div', {}, h('div', { class: 'qmeta' }, `${r.student.school_name}, Lớp ${r.student.class_name || r.student.grade}, đợt kiểm tra ngày ${vnDate(r.student.test_date)}`),
       h('h1', { style: 'margin:.2em 0' }, `Kết quả của ${r.student.full_name}`),
       h('div', { class: 'row', style: 'gap:16px' }, h('div', { class: 'big-level' + (r.overall.cefr ? '' : ' pending') }, r.overall.cefr || 'Chưa có dữ liệu'),
         h('div', {}, h('b', {}, 'Trình độ tổng thể'), low && r.overall.cefr ? h('span', { class: 'badge warn', style: 'margin-left:6px' }, 'Tham khảo') : null, h('div', { class: 'small muted' }, levelSub)))),
@@ -1052,6 +1082,74 @@ function staffLogin() {
     h('p', { class: 'small muted' }, 'Nhân viên và quản trị viên đăng nhập bằng tài khoản được cấp để truy cập các chức năng quản lý.'),
     h('p', {}, h('button', { type: 'submit', class: 'btn-lg btn-block' }, 'Đăng nhập'))));
 }
+// Portal accounts for schools and teachers. A password is shown once, right after it is created or reset.
+function portalAccountsCard(schools) {
+  const demoSchool = { id: 'HY-SCHOOL-DEMO', name: 'THPT Chuyên Hưng Yên (minh họa)' };
+  const options = [...schools.map((s) => ({ id: s.id, name: s.name })), demoSchool];
+  const state = { school_id: options[0].id, action: 'create', role: 'teacher', username: '', grade: '', classes: new Set() };
+  const notice = h('div', { role: 'status', 'aria-live': 'polite' });
+  const classBox = h('div', { class: 'row portal-class-box' });
+  const listBox = h('div');
+  const gradeSelect = h('select', { id: 'portal-grade', onchange: (e) => (state.grade = e.target.value) });
+  let loaded = { accounts: [], classes: [] };
+  const showPassword = (username, password, verb) => {
+    const code = h('code', { class: 'portal-password', style: 'font-size:18px' }, password);
+    notice.replaceChildren(h('div', { class: 'card tint-green' }, h('b', {}, `${verb} tài khoản ${username}`),
+      h('p', {}, 'Mật khẩu chỉ hiển thị lần này, bạn hãy sao chép và gửi riêng cho người dùng, vì hệ thống không thể xem lại mật khẩu.'),
+      h('div', { class: 'row' }, h('span', {}, 'Tên đăng nhập '), h('code', {}, username), h('span', {}, 'Mật khẩu '), code,
+        h('button', { type: 'button', class: 'btn2 small', onclick: async (e) => { try { await navigator.clipboard.writeText(password); e.target.textContent = 'Đã sao chép'; } catch { const r = document.createRange(); r.selectNodeContents(code); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Bạn hãy nhấn Ctrl+C để sao chép mật khẩu.'); } } }, 'Sao chép'),
+        h('button', { type: 'button', class: 'btn small', onclick: () => notice.replaceChildren() }, 'Đã lưu lại'))));
+  };
+  const drawClasses = () => {
+    classBox.replaceChildren(...(loaded.classes.length ? loaded.classes.map((name) => h('label', { class: 'check-inline portal-class-choice' },
+      h('input', { type: 'checkbox', checked: state.classes.has(name), onchange: (e) => { if (e.target.checked) state.classes.add(name); else state.classes.delete(name); } }), name))
+      : [h('span', { class: 'small muted' }, 'Trường này chưa có lớp nào từ học sinh đã làm bài, bạn có thể chọn khối để cấp quyền theo khối.')]));
+    const grades = [...new Set(loaded.classes.map((name) => Number(name.slice(0, 2).replace(/\D/g, ''))).filter(Boolean))].sort((a, b) => a - b);
+    gradeSelect.replaceChildren(h('option', { value: '' }, 'Không cấp theo khối'), ...grades.map((g) => h('option', { value: g }, 'Khối ' + g)));
+    gradeSelect.value = state.grade;
+  };
+  const drawAccounts = () => {
+    const live = loaded.accounts.filter((a) => a.active);
+    listBox.replaceChildren(live.length ? tbl(['Tên đăng nhập', 'Phạm vi', 'Lớp phụ trách', ''], live.map((a) => [h('code', {}, a.username), a.role === 'school' ? 'Nhà trường' : 'Giáo viên', a.role === 'school' ? 'Toàn trường' : a.classes.join(', ') || 'Chưa có lớp',
+      h('div', { class: 'row', style: 'justify-content:flex-end' },
+        h('button', { type: 'button', class: 'btn-ghost small', onclick: () => submit({ action: 'reset', username: a.username }) }, 'Đặt lại mật khẩu'),
+        h('button', { type: 'button', class: 'btn-bad small', onclick: () => submit({ action: 'revoke', username: a.username }) }, 'Thu hồi'))])) : h('p', { class: 'small muted' }, 'Trường này chưa có tài khoản cổng trường nào đang hoạt động.'));
+  };
+  const load = async () => {
+    try { loaded = (await api('/api/admin/portal-accounts?school_id=' + encodeURIComponent(state.school_id))).data; state.classes = new Set(); state.grade = ''; drawClasses(); drawAccounts(); }
+    catch (e) { toast(e.message); }
+  };
+  const submit = async (override = {}) => {
+    const action = override.action || state.action;
+    const username = (override.username ?? state.username).trim();
+    if (!username) return toast('Bạn hãy nhập tên đăng nhập của tài khoản.');
+    if (action === 'revoke' && !(await askDialog({ title: 'Thu hồi tài khoản', message: `Tài khoản ${username} sẽ không thể đăng nhập nữa, và các phiên đang mở sẽ kết thúc.`, confirmLabel: 'Thu hồi', danger: true }))) return;
+    if (action === 'reset' && override.username && !(await askDialog({ title: 'Đặt lại mật khẩu', message: `Hệ thống sẽ tạo mật khẩu mới cho ${username}, mật khẩu cũ sẽ không còn dùng được.`, confirmLabel: 'Đặt lại' }))) return;
+    const body = { action, school_id: state.school_id, username, role: state.role, classes: [...state.classes], grade: state.grade || undefined };
+    try {
+      const r = (await api('/api/admin/portal-accounts', { method: 'POST', body })).data;
+      if (r.password) showPassword(r.username, r.password, action === 'create' ? 'Đã cấp' : 'Đã đặt lại mật khẩu cho'); else { notice.replaceChildren(); toast(action === 'revoke' ? 'Tài khoản đã được thu hồi.' : 'Danh sách lớp phụ trách đã được cập nhật.'); }
+      const keep = state.school_id; loaded = (await api('/api/admin/portal-accounts?school_id=' + encodeURIComponent(keep))).data; drawAccounts();
+    } catch (e) { toast(e.message); }
+  };
+  const school = h('select', { id: 'portal-school', onchange: (e) => { state.school_id = e.target.value; load(); } }, options.map((o) => h('option', { value: o.id }, o.name)));
+  const action = h('select', { id: 'portal-action', onchange: (e) => { state.action = e.target.value; } },
+    h('option', { value: 'create' }, 'Cấp tài khoản mới'), h('option', { value: 'update' }, 'Cập nhật lớp phụ trách'), h('option', { value: 'reset' }, 'Đặt lại mật khẩu'), h('option', { value: 'revoke' }, 'Thu hồi tài khoản'));
+  const role = h('select', { id: 'portal-role', onchange: (e) => { state.role = e.target.value; } }, h('option', { value: 'teacher' }, 'Giáo viên'), h('option', { value: 'school' }, 'Nhà trường'));
+  load();
+  return h('details', { class: 'card', id: 'portal-accounts' }, h('summary', {}, h('b', {}, 'Cấp và quản lý tài khoản cổng trường')),
+    h('p', { class: 'small muted' }, 'Chọn đúng trường và lớp trước khi cấp tài khoản. Một giáo viên có thể phụ trách nhiều lớp, hoặc cả một khối. Mật khẩu chỉ hiển thị một lần khi cấp hoặc đặt lại, hãy chuyển qua kênh riêng.'),
+    notice,
+    h('div', { class: 'grid g2' },
+      h('div', {}, h('label', { for: school.id }, 'Trường'), school),
+      h('div', {}, h('label', { for: action.id }, 'Thao tác'), action),
+      h('div', {}, h('label', { for: 'portal-username' }, 'Tên đăng nhập'), h('input', { type: 'text', id: 'portal-username', autocapitalize: 'none', spellcheck: 'false', placeholder: 'Ví dụ: co.lan', oninput: (e) => (state.username = e.target.value) })),
+      h('div', {}, h('label', { for: role.id }, 'Phạm vi'), role)),
+    h('div', { style: 'margin-top:12px' }, h('label', {}, 'Lớp phụ trách (chọn nhiều lớp)'), classBox),
+    h('div', { style: 'margin-top:12px;max-width:320px' }, h('label', { for: gradeSelect.id }, 'Hoặc cấp theo khối (không bắt buộc)'), gradeSelect),
+    h('p', { style: 'margin-top:16px' }, h('button', { type: 'button', onclick: () => submit() }, 'Thực hiện')),
+    h('h3', {}, 'Tài khoản đang hoạt động của trường'), listBox);
+}
 async function staffSchools(body, me) {
   const [{ data: pv }, { data: sc }] = await Promise.all([api('/api/catalog/provinces'), api('/api/staff/schools')]);
   const f = { province_code: '', ward_name: '', name: '', ownership: 'public', specialized: false, program: '', verified: true };
@@ -1073,11 +1171,11 @@ async function staffSchools(body, me) {
     } catch (e) { toast(e.message); }
   };
   const rename = async (s) => {
-    const name = prompt('Tên mới cho trường ' + s.id, s.name); if (!name || name === s.name) return;
+    const name = await askDialog({ title: 'Đổi tên trường', message: 'Tên mới sẽ được cập nhật cho trường ' + s.id + ' trong danh sách quản lý.', field: { label: 'Tên mới của trường', value: s.name }, confirmLabel: 'Lưu tên' }); if (!name || name === s.name) return;
     try { await api('/api/admin/schools/' + s.id, { method: 'PATCH', body: { name } }); toast('Tên trường đã được cập nhật trong danh sách quản lý.'); staffPage('schools'); } catch (e) { toast(e.message); }
   };
   const remove = async (s) => {
-    const c = prompt(`XÓA trường "${s.name}" cùng ${s.campaigns} đợt và ${s.students} học sinh (không khôi phục được).\nNhập đúng mã ${s.id} để xác nhận:`); if (c == null) return;
+    const c = await askDialog({ title: 'Xóa trường', message: `Trường "${s.name}" cùng ${s.campaigns} đợt và ${s.students} học sinh sẽ bị xóa, thao tác này không thể khôi phục.`, field: { label: `Nhập đúng mã ${s.id} để xác nhận` }, confirmLabel: 'Xóa trường', danger: true }); if (c == null) return;
     try { const r = (await api('/api/admin/schools/' + s.id, { method: 'DELETE', body: { confirm: c.trim() } })).data; toast(`Đã xóa trường (${r.deleted.students} học sinh)`); staffPage('schools'); } catch (e) { toast(e.message); }
   };
   const isAdmin = me.role === 'admin';
@@ -1091,6 +1189,7 @@ async function staffSchools(body, me) {
           h('label', { class: 'check-inline', style: 'margin-top:8px' }, h('input', { type: 'checkbox', onchange: (e) => (f.specialized = e.target.checked) }), 'Trường chuyên')),
         h('div', {}, h('label', {}, 'Chương trình tiếng Anh (nếu biết)'), chips(PROGRAMS, (k) => f.program === k, (k) => (f.program = f.program === k ? '' : k)))),
       h('p', { style: 'margin-top:16px' }, h('button', { onclick: create }, '＋ Tạo trường'))),
+    isAdmin ? portalAccountsCard(sc.schools) : null,
     h('div', { class: 'card' }, h('h2', {}, `Danh sách trường (${sc.schools.length})`),
       sc.schools.length ? tbl(['School ID', 'Trường', 'Địa bàn', 'Loại hình', 'Đợt / HS', ''],
         sc.schools.map((s) => [h('code', {}, s.id), h('b', {}, s.name), h('span', { class: 'small' }, `${s.ward || ''}, ${s.province}`),
@@ -1132,7 +1231,7 @@ async function staffCampaign(body, id, me) {
   };
   const toggle = async () => { await api('/api/staff/campaigns/' + id, { method: 'PATCH', body: { status: c.status === 'open' ? 'closed' : 'open' } }); staffPage('campaigns', id); };
   const remove = async () => {
-    const v = prompt(`XÓA đợt ${c.id} cùng ${data.students.length} học sinh và kết quả (không khôi phục được).\nNhập đúng mã ${c.id} để xác nhận:`); if (v == null) return;
+    const v = await askDialog({ title: 'Xóa đợt kiểm tra', message: `Đợt ${c.id} cùng ${data.students.length} học sinh và kết quả sẽ bị xóa, thao tác này không thể khôi phục.`, field: { label: `Nhập đúng mã ${c.id} để xác nhận` }, confirmLabel: 'Xóa đợt', danger: true }); if (v == null) return;
     try { await api('/api/admin/campaigns/' + c.id, { method: 'DELETE', body: { confirm: v.trim() } }); toast('Đợt kiểm tra cùng dữ liệu liên quan đã được xóa khỏi hệ thống.'); location.hash = '#/staff/campaigns'; } catch (e) { toast(e.message); }
   };
   body.replaceChildren(
@@ -1175,7 +1274,7 @@ async function staffDashboard(body) {
       statTile('Mức trung bình', h('span', { class: 'kpi' }, cefrOf(s.avg.overall)), 'var(--orange)'),
       statTile('Đồng ý nhận tư vấn', h('span', { class: 'kpi' }, d.marketing_consent), 'var(--purple)')),
     h('div', { class: 'card' }, h('h2', {}, 'Phân bố trình độ'), cefrDist(s.cefr_distribution),
-      d.confidence ? h('p', { class: 'small muted', id: 'conf-summary' }, `Có ${d.confidence.high} bài đạt độ tin cậy cao, ${d.confidence.medium} bài đạt mức trung bình và ${d.confidence.unknown} bài chưa được đánh giá độ tin cậy. Ngoài ra, ${d.confidence.low} bài chưa đủ tin cậy sẽ không được tính vào phân bố trình độ và mức trung bình.`) : null),
+      d.confidence ? h('p', { class: 'small muted', id: 'conf-summary' }, `Phân bố và mức trung bình được tính trên ${Object.values(s.cefr_distribution).reduce((a, b) => a + b, 0)} bài, gồm ${d.confidence.high} bài đạt độ tin cậy cao, ${d.confidence.medium} bài đạt mức trung bình và ${d.confidence.unknown} bài chưa được đánh giá độ tin cậy. ${d.confidence.low} bài chưa đủ tin cậy không được tính vào phân bố trình độ và mức trung bình.`) : null),
     h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', { style: 'margin:0' }, 'Theo địa phương'), h('a', { class: 'btn btn2 small', href: '/api/staff/export.csv' }, '⬇ Xuất CSV (không chứa họ tên)')), statTable(d.by_province, 'Tỉnh/thành')),
     h('div', { class: 'card' }, h('h2', {}, 'Theo nhóm lớp'), statTable(d.by_grade_band, 'Nhóm lớp')),
     h('div', { class: 'card' }, h('h2', {}, 'Theo trường'), statTable(d.by_school, 'Trường')),
@@ -1208,7 +1307,7 @@ async function adminOverview(box) {
       h('div', { class: 'card' }, h('h2', {}, '🔐 Đăng nhập nhân viên'),
         h('p', {}, 'Mật khẩu nhân viên chung: ', o.shared_login ? h('span', { class: 'badge ok' }, 'Đang bật') : h('span', { class: 'badge bad' }, 'Đã tắt')),
         h('p', { class: 'small muted' }, 'Bạn có thể tắt mật khẩu chung khi tất cả nhân viên đã có tài khoản riêng. Khi tắt, những phiên đang dùng mật khẩu chung sẽ được đăng xuất, còn tài khoản riêng và quản trị viên vẫn hoạt động bình thường.'),
-        o.shared_login ? h('button', { class: 'btn-bad', onclick: () => { if (confirm('Tắt đăng nhập bằng mật khẩu nhân viên chung?')) setShared(false); } }, 'Tắt mật khẩu chung') : h('button', { onclick: () => setShared(true) }, 'Bật lại mật khẩu chung')),
+        o.shared_login ? h('button', { class: 'btn-bad', onclick: async () => { if (await askDialog({ title: 'Tắt mật khẩu chung', message: 'Mọi phiên đang dùng mật khẩu nhân viên chung sẽ bị đăng xuất ngay, tài khoản riêng và quản trị viên không bị ảnh hưởng.', confirmLabel: 'Tắt mật khẩu chung', danger: true })) setShared(false); } }, 'Tắt mật khẩu chung') : h('button', { onclick: () => setShared(true) }, 'Bật lại mật khẩu chung')),
       h('div', { class: 'card' }, h('h2', {}, '🩺 Tình trạng dữ liệu'),
         tbl(['Chỉ số', 'Giá trị'], [['Câu hỏi đang dùng (ngân hàng)', h('b', {}, o.bank_items)], ['Câu chấm lỗi (Nói/Viết)', h('b', {}, o.scoring_errors)], ['Đợt đã đóng', h('b', {}, o.campaigns_closed)], ['Trường kiểm thử "THCS Live …"', h('b', {}, o.test_schools)]]),
         h('p', { class: 'small muted' }, 'Quản trị viên có thể mở mục Trường và chọn Xóa để loại bỏ những trường cùng dữ liệu kiểm thử không còn cần thiết.'))));
@@ -1242,9 +1341,9 @@ async function adminUsers(box, me, secret) {
         [[h('code', {}, 'admin'), 'Quản trị viên (gốc)', h('span', { class: 'role-badge' }, 'Quản trị viên'), h('span', { class: 'badge ok' }, 'Hoạt động'), 'Chưa có dữ liệu', h('span', { class: 'small muted' }, 'Tài khoản quản trị hệ thống.')],
           ...data.users.map((u) => [h('code', {}, u.username), u.display_name, h('span', { class: 'role-badge' }, ROLE_VI[u.role]), u.active ? h('span', { class: 'badge ok' }, 'Hoạt động') : h('span', { class: 'badge bad' }, 'Đã khóa'), h('span', { class: 'small' }, fmtTime(u.last_login_at)),
             h('div', { class: 'row', style: 'justify-content:flex-end' },
-              h('button', { class: 'btn-ghost small', onclick: () => { if (confirm(`Đặt lại mật khẩu cho ${u.username}? Phiên đăng nhập hiện tại của người này sẽ bị đăng xuất.`)) patch(u, { reset_password: true }); } }, 'Đặt lại MK'),
+              h('button', { class: 'btn-ghost small', onclick: async () => { if (await askDialog({ title: 'Đặt lại mật khẩu', message: `Đặt lại mật khẩu cho ${u.username}? Phiên đăng nhập hiện tại của người này sẽ bị đăng xuất.`, confirmLabel: 'Đặt lại' })) patch(u, { reset_password: true }); } }, 'Đặt lại MK'),
               h('button', { class: 'btn-ghost small', onclick: () => patch(u, { role: u.role === 'admin' ? 'staff' : 'admin' }, 'Đã đổi vai trò') }, u.role === 'admin' ? '→ Nhân viên' : '→ Quản trị'),
-              u.active ? h('button', { class: 'btn-bad small', onclick: () => { if (confirm(`Khóa tài khoản ${u.username}?`)) patch(u, { active: false }, 'Đã khóa tài khoản'); } }, 'Khóa') : h('button', { class: 'btn-ok small', onclick: () => patch(u, { active: true }, 'Đã mở khóa') }, 'Mở khóa'))])])));
+              u.active ? h('button', { class: 'btn-bad small', onclick: async () => { if (await askDialog({ title: 'Khóa tài khoản', message: `Khóa tài khoản ${u.username}?`, confirmLabel: 'Khóa', danger: true })) patch(u, { active: false }, 'Đã khóa tài khoản'); } }, 'Khóa') : h('button', { class: 'btn-ok small', onclick: () => patch(u, { active: true }, 'Đã mở khóa') }, 'Mở khóa'))])])));
   if (secret) showSecret(...secret);
 }
 async function adminStudents(box) {
@@ -1255,7 +1354,7 @@ async function adminStudents(box) {
     try {
       const { data } = await api('/api/admin/students?q=' + encodeURIComponent(q.value.trim()));
       const del = async (s) => {
-        const v = prompt(`XÓA học sinh "${s.full_name}" và toàn bộ bài làm/kết quả (không khôi phục được).\nNhập đúng mã ${s.student_id} để xác nhận:`); if (v == null) return;
+        const v = await askDialog({ title: 'Xóa học sinh', message: `Học sinh "${s.full_name}" và toàn bộ bài làm, kết quả sẽ bị xóa, thao tác này không thể khôi phục.`, field: { label: `Nhập đúng mã ${s.student_id} để xác nhận` }, confirmLabel: 'Xóa học sinh', danger: true }); if (v == null) return;
         try { await api('/api/admin/students/' + s.student_id, { method: 'DELETE', body: { confirm: v.trim() } }); toast('Dữ liệu bài làm của học sinh đã được xóa khỏi hệ thống.'); run(); } catch (e) { toast(e.message); }
       };
       const link = async (s, cell) => {
@@ -1277,7 +1376,7 @@ async function adminStudents(box) {
 }
 async function adminAudit(box) {
   const { data } = await api('/api/admin/audit');
-  const ACT = { user_create: 'Tạo tài khoản', user_update: 'Sửa tài khoản', settings_update: 'Đổi cài đặt', student_delete: 'Xóa học sinh', campaign_delete: 'Xóa đợt', school_delete: 'Xóa trường', school_update: 'Đổi tên trường' };
+  const ACT = { user_create: 'Tạo tài khoản', user_update: 'Sửa tài khoản', settings_update: 'Đổi cài đặt', student_delete: 'Xóa học sinh', campaign_delete: 'Xóa đợt', school_delete: 'Xóa trường', school_update: 'Đổi tên trường', portal_create: 'Cấp tài khoản cổng', portal_reset: 'Đặt lại mật khẩu cổng', portal_revoke: 'Thu hồi tài khoản cổng', portal_update: 'Cập nhật lớp phụ trách' };
   box.replaceChildren(h('div', { class: 'card' }, h('h2', {}, '📜 Nhật ký quản trị (200 gần nhất)'),
     data.events.length ? tbl(['Thời gian', 'Người thực hiện', 'Hành động', 'Đối tượng', 'Chi tiết'], data.events.map((e) => [h('span', { class: 'small' }, fmtTime(e.at)), h('code', {}, e.actor), h('b', {}, ACT[e.action] || e.action), h('code', {}, e.target), h('span', { class: 'small muted break' }, e.detail ? JSON.stringify(e.detail) : '')])) : emptyState('Nhật ký hiện chưa ghi nhận thao tác quản trị nào trên hệ thống.')));
 }

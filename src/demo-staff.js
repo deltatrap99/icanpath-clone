@@ -297,6 +297,44 @@
     }
     return { summary: summarize(items), marketing_consent: consent, confidence, by_province: groups(items, (r) => r.province), by_grade_band: groups(items, (r) => r.grade == null ? null : r.grade <= 5 ? '3-5' : r.grade <= 8 ? '6-8' : '9-11'), by_school: groups(items, (r) => r.school_name), goals, products };
   }
+  // Completed assessments of one school, shaped for the school portal. Class names are merged without regard to case or spacing.
+  const HY_SCHOOL_ID = 'HY-SCHOOL-DEMO';
+  function portalCohort(schoolId) {
+    const accounts = window.ICanPortalAccounts;
+    const school = db().schools.find((s) => s.id === schoolId);
+    if (!school || !accounts) return null;
+    const own = uniqueStudents(rows().filter((r) => r.school_id === schoolId));
+    const spellings = new Map();
+    own.forEach((r) => {
+      const name = text(r.class_name) || (r.grade ? 'Khối ' + r.grade : 'Chưa có lớp');
+      const key = accounts.classKey(name);
+      if (!spellings.has(key)) spellings.set(key, new Map());
+      spellings.get(key).set(name, (spellings.get(key).get(name) || 0) + 1);
+    });
+    const upper = (value) => (value.match(/[A-ZĐ]/g) || []).length;
+    const canonical = new Map([...spellings].map(([key, counts]) => [key, [...counts].sort((a, b) => b[1] - a[1] || upper(b[0]) - upper(a[0]) || a[0].localeCompare(b[0]))[0][0]]));
+    const classOf = (r) => canonical.get(accounts.classKey(text(r.class_name) || (r.grade ? 'Khối ' + r.grade : 'Chưa có lớp')));
+    const score = (theta) => Math.max(0, Math.min(100, Math.round(theta * 200) / 10));
+    const students = own.filter((r) => r.status === 'completed' && r._scores.overall != null).map((r) => {
+      const overall = score(r._scores.overall);
+      const skills = Object.fromEntries(['L', 'R', 'S', 'W'].map((key) => {
+        const theta = r._scores[key];
+        return [key, theta == null ? { score: overall, cefr: cefr(r._scores.overall) } : { score: score(theta), cefr: cefr(theta) }];
+      }));
+      return { id: r.student_id, school_id: schoolId, name: text(r.full_name) || 'Học sinh', grade: r.grade, class_name: classOf(r), skills, overall: { score: overall, cefr: cefr(r._scores.overall) } };
+    });
+    const dates = db().campaigns.filter((c) => c.school_id === schoolId).map((c) => c.test_date).filter(validDate).sort();
+    const last = dates[dates.length - 1] || new Date().toISOString().slice(0, 10);
+    const [year, month, day] = last.split('-').map(Number);
+    const start = month >= 8 ? year : year - 1;
+    return { school: { id: school.id, name: school.name, year: `${start}-${start + 1}`, date: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}` }, students, classes: [...canonical.values()] };
+  }
+  D.portalCohort = portalCohort;
+  window.ICanPortalAccounts?.register({ classes: (schoolId) => (db().schools.some((s) => s.id === schoolId) ? (portalCohort(schoolId)?.classes || []) : null) });
+  function portalSchool(schoolId) {
+    if (schoolId === HY_SCHOOL_ID) return;
+    getSchool(schoolId);
+  }
   function validDate(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const parsed = new Date(value + 'T00:00:00Z');
@@ -509,6 +547,27 @@
       const deleted = deleteSessions((s) => (s.school_id || s.student?.school_id) === id || campaignIds.has(s.campaign_id || s.student?.campaign_id));
       db().campaigns = db().campaigns.filter((c) => c.school_id !== id); db().schools = db().schools.filter((s) => s.id !== id);
       audit('school_delete', id, { ...deleted, campaigns: campaignIds.size }); D.save(); return D.ok({ deleted: { ...deleted, campaigns: campaignIds.size, schools: 1 } });
+    }
+    if (route === '/api/admin/portal-accounts') {
+      const accounts = window.ICanPortalAccounts;
+      if (!accounts) return fail(500, 'Chưa tải được dịch vụ tài khoản cổng trường.', 'portal_unavailable');
+      if (method === 'GET') {
+        const schoolId = text(url.searchParams.get('school_id')); portalSchool(schoolId);
+        return D.ok({ accounts: accounts.list(schoolId), classes: accounts.classes(schoolId) });
+      }
+      if (method === 'POST') {
+        const schoolId = text(body.school_id); portalSchool(schoolId);
+        const action = text(body.action) || 'create';
+        let outcome;
+        if (action === 'create') outcome = accounts.create({ school_id: schoolId, username: body.username, role: text(body.role) === 'school' ? 'school' : 'teacher', classes: body.classes ?? body.class_name, grade: body.grade, name: body.name });
+        else if (action === 'reset') outcome = accounts.reset(schoolId, body.username);
+        else if (action === 'revoke') outcome = accounts.revoke(schoolId, body.username);
+        else if (action === 'update') outcome = accounts.update(schoolId, body.username, { classes: body.classes ?? body.class_name });
+        else return fail(400, 'Thao tác chưa hợp lệ, bạn hãy chọn cấp mới, đặt lại mật khẩu, cập nhật lớp hoặc thu hồi tài khoản.', 'invalid_action');
+        audit('portal_' + action, outcome.account.username, { school_id: schoolId, role: outcome.account.role, classes: outcome.account.classes });
+        D.save();
+        return D.ok({ username: outcome.account.username, account: outcome.account, ...(outcome.password ? { password: outcome.password } : {}) }, action === 'create' ? 201 : 200);
+      }
     }
     if (route === '/api/admin/audit' && method === 'GET') return D.ok({ events: db().audit.slice().sort((a, b) => Number(new Date(b.at)) - Number(new Date(a.at))).slice(0, 200) });
     return undefined;

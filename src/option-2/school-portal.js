@@ -32,7 +32,7 @@
         username.focus();
         return;
       }
-      const next = viewer.role === 'teacher' ? href(viewer) : location.hash;
+      const next = viewer.role === 'teacher' ? href({ class_name: viewer.class_name || '' }) : location.hash;
       if (location.hash === next) onRoute();
       else location.replace(next);
     };
@@ -49,33 +49,86 @@
       h('span', { class: 'school-data-badge' }, label),
       h('button', { type: 'button', class: 'btn2', onclick: logout }, 'Đăng xuất'));
   }
-  function renderTeachers(h, mount, viewer, logout) {
-    const rows = service().teacherAccounts().map(teacher => h('tr', {},
-      h('th', { scope: 'row' }, h('code', {}, teacher.username)),
-      h('td', {}, 'Lớp ' + teacher.class_name),
-      h('td', {}, h('details', { class: 'school-teacher-password' },
-        h('summary', { 'aria-label': 'Xem mật khẩu cho ' + teacher.username }, 'Xem mật khẩu', window.ICanIdentity.icon('chevron', 14)),
-        h('code', {}, teacher.password))),
-      h('td', {}, h('a', { href: href(teacher), 'aria-label': 'Xem báo cáo lớp ' + teacher.class_name }, 'Xem báo cáo'))));
+  // A password is shown once, right after an account is created or reset, and is never kept in the page afterwards.
+  let credentialNotice = null;
+  function inlineConfirm(h, label, question, confirmLabel, onConfirm, danger) {
+    const slot = h('span', { class: 'school-inline-confirm' });
+    const reset = () => slot.replaceChildren(h('button', { type: 'button', class: 'btn2 small', onclick: ask }, label));
+    const ask = () => slot.replaceChildren(
+      h('span', { class: 'school-inline-question', role: 'group', 'aria-label': question }, question),
+      h('button', { type: 'button', class: (danger ? 'btn-bad' : 'btn') + ' small', onclick: onConfirm }, confirmLabel),
+      h('button', { type: 'button', class: 'btn2 small', onclick: reset }, 'Hủy'));
+    reset();
+    return slot;
+  }
+  function classChoices(h, classes, selected, idPrefix) {
+    return h('div', { class: 'school-class-choices', role: 'group', 'aria-label': 'Chọn các lớp phụ trách' }, classes.map((name, index) => {
+      const id = idPrefix + '-' + index;
+      return h('label', { class: 'school-class-choice', for: id }, h('input', { type: 'checkbox', id, value: name, checked: selected.includes(name) }), h('span', {}, name));
+    }));
+  }
+  const pickedClasses = box => [...box.querySelectorAll('input[type=checkbox]')].filter(input => input.checked).map(input => input.value);
+  function renderTeachers(h, mount, viewer, logout, onRoute) {
+    const service_ = service();
+    const classes = service_.schoolClasses();
+    const message = h('p', { class: 'school-teacher-message', role: 'alert', hidden: true });
+    const show = text => { message.hidden = false; message.textContent = text; };
+    const run = action => { try { const outcome = action(); if (outcome?.password) credentialNotice = { username: outcome.account.username, password: outcome.password }; onRoute(); } catch (cause) { show(cause.message); } };
+    const notice = credentialNotice ? h('section', { class: 'school-panel school-credential-notice', role: 'status', 'aria-labelledby': 'school-credential-title' },
+      h('h2', { id: 'school-credential-title' }, 'Thông tin đăng nhập mới'),
+      h('p', {}, `Mật khẩu của ${credentialNotice.username} chỉ hiện một lần. Thầy cô hãy sao chép và gửi riêng cho giáo viên, vì hệ thống không thể xem lại mật khẩu này.`),
+      h('p', { class: 'school-credential-line' }, h('span', {}, 'Tên đăng nhập '), h('code', {}, credentialNotice.username), h('span', {}, ' Mật khẩu '), h('code', { class: 'school-credential-password' }, credentialNotice.password)),
+      h('div', { class: 'school-credential-actions' },
+        h('button', { type: 'button', class: 'btn2 small', onclick: event => { const text = credentialNotice.password; (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => { event.target.textContent = 'Đã sao chép'; }, () => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.school-credential-password')); getSelection().removeAllRanges(); getSelection().addRange(range); event.target.textContent = 'Hãy nhấn Ctrl+C để sao chép'; }); } }, 'Sao chép mật khẩu'),
+        h('button', { type: 'button', class: 'btn small', onclick: () => { credentialNotice = null; onRoute(); } }, 'Đã lưu lại'))) : null;
+    const rows = service_.teacherAccounts().map(teacher => {
+      const editor = h('div', { class: 'school-teacher-editor', hidden: true }, classChoices(h, classes, teacher.classes, 'edit-' + teacher.username),
+        h('button', { type: 'button', class: 'btn small', onclick: () => run(() => service_.updateTeacherClasses(teacher.username, pickedClasses(editor))) }, 'Lưu lớp phụ trách'));
+      return h('tr', {},
+        h('th', { scope: 'row' }, h('code', {}, teacher.username)),
+        h('td', {}, h('div', { class: 'school-teacher-classes' }, teacher.classes.map(name => h('a', { class: 'school-class-chip', href: href({ grade: Number(name.slice(0, 2)) || '', class_name: name }), 'aria-label': 'Xem báo cáo lớp ' + name }, name))), editor),
+        h('td', {}, h('div', { class: 'school-teacher-actions' },
+          h('button', { type: 'button', class: 'btn2 small', 'aria-expanded': 'false', onclick: event => { editor.hidden = !editor.hidden; event.target.setAttribute('aria-expanded', String(!editor.hidden)); } }, 'Sửa lớp'),
+          inlineConfirm(h, 'Đặt lại mật khẩu', `Đặt lại mật khẩu của ${teacher.username}?`, 'Đặt lại', () => run(() => service_.resetTeacherPassword(teacher.username))),
+          inlineConfirm(h, 'Thu hồi', `Thu hồi tài khoản ${teacher.username}?`, 'Thu hồi', () => run(() => service_.revokeTeacher(teacher.username)), true))));
+    });
+    const username = h('input', { id: 'school-new-teacher', type: 'text', autocapitalize: 'none', spellcheck: 'false', required: true, placeholder: 'Ví dụ: co.lan' });
+    const picker = classChoices(h, classes, [], 'new-class');
+    const form = h('form', { class: 'school-teacher-form', onsubmit: event => { event.preventDefault(); run(() => service_.createTeacher({ username: username.value, classes: pickedClasses(picker) })); } },
+      h('h3', {}, 'Cấp tài khoản giáo viên mới'),
+      h('p', {}, 'Một giáo viên có thể phụ trách nhiều lớp. Thầy cô hãy chọn tất cả các lớp mà giáo viên cần xem.'),
+      h('label', { for: username.id }, 'Tên đăng nhập'), username,
+      h('span', { class: 'school-field-label' }, 'Lớp phụ trách'), picker,
+      h('button', { type: 'submit', class: 'btn' }, 'Cấp tài khoản'));
     mount(h('div', { class: 'school-portal school-teacher-directory' },
       h('header', { class: 'school-dashboard-header' },
         h('div', {}, h('span', { class: 'identity-kicker' }, 'KHÔNG GIAN NHÀ TRƯỜNG'), h('h1', {}, 'Tài khoản giáo viên'), h('p', {}, viewer.school.name)),
         accountActions(h, 'Quyền nhà trường', logout)),
       h('div', { class: 'school-directory-back' }, h('a', { href: href() }, 'Về báo cáo toàn trường')),
+      notice,
       h('section', { class: 'school-panel', 'aria-labelledby': 'school-teacher-directory-title' },
-        h('div', { class: 'school-panel-heading' }, h('h2', { id: 'school-teacher-directory-title' }, 'Tài khoản theo lớp'), h('p', {}, 'Gửi thông tin đăng nhập cho giáo viên phụ trách từng lớp.')),
-        h('table', { class: 'school-teacher-table', 'aria-labelledby': 'school-teacher-directory-title' },
-          h('thead', {}, h('tr', {}, ['Tên đăng nhập', 'Lớp phụ trách', 'Mật khẩu', 'Báo cáo lớp'].map(label => h('th', { scope: 'col' }, label)))),
-          h('tbody', {}, rows)))));
+        h('div', { class: 'school-panel-heading' }, h('h2', { id: 'school-teacher-directory-title' }, 'Tài khoản theo lớp'), h('p', {}, 'Mỗi giáo viên chỉ xem được các lớp được giao. Mật khẩu không được lưu để xem lại, thầy cô có thể đặt lại mật khẩu khi cần.')),
+        message,
+        rows.length ? h('table', { class: 'school-teacher-table', 'aria-labelledby': 'school-teacher-directory-title' },
+          h('thead', {}, h('tr', {}, ['Tên đăng nhập', 'Lớp phụ trách', 'Thao tác'].map(label => h('th', { scope: 'col' }, label)))),
+          h('tbody', {}, rows)) : h('p', {}, 'Trường chưa có tài khoản giáo viên nào, thầy cô có thể cấp tài khoản đầu tiên ở bên dưới.')),
+      h('section', { class: 'school-panel', 'aria-label': 'Cấp tài khoản giáo viên' }, form)));
   }
-  function filters(h, report, teacher, setScope) {
+  function filters(h, report, teacher, setScope, viewer) {
     const scope = report.scope;
     const skill = h('select', { id: 'school-skill', onchange: event => setScope({ skill: event.target.value }) },
       Object.entries(service().skills).map(([value, label]) => h('option', { value, selected: scope.skill === value }, value === 'overall' ? 'Trình độ tổng thể' : 'Kỹ năng ' + label.toLowerCase())));
     const skillField = h('div', {}, h('label', { for: skill.id }, 'Kết quả hiển thị'), skill);
-    if (teacher) return h('section', { class: 'school-filter-panel school-teacher-filter', 'aria-labelledby': 'school-class-results-title' },
-      h('div', { class: 'school-teacher-results-heading' }, h('h2', { id: 'school-class-results-title' }, 'Tổng quan lớp học')),
-      skillField);
+    if (teacher) {
+      const several = viewer.classes.length > 1;
+      const classSelect = several ? h('select', { id: 'school-class', onchange: event => setScope({ class_name: event.target.value, grade: '' }) },
+        h('option', { value: '' }, 'Tất cả lớp phụ trách'), viewer.classes.map(value => h('option', { value, selected: scope.class_name === value }, 'Lớp ' + value))) : null;
+      return h('section', { class: 'school-filter-panel school-teacher-filter', 'aria-labelledby': 'school-class-results-title' },
+        h('div', { class: 'school-teacher-results-heading' }, h('h2', { id: 'school-class-results-title' }, 'Tổng quan lớp học'),
+          several ? h('p', {}, `Thầy cô đang phụ trách ${viewer.classes.length} lớp, gồm ${viewer.classes.join(', ')}.`) : null),
+        several ? h('div', {}, h('label', { for: classSelect.id }, 'Lớp học'), classSelect) : null,
+        skillField);
+    }
     const grade = h('select', { id: 'school-grade', onchange: event => setScope({ grade: event.target.value, class_name: '' }) },
       h('option', { value: '' }, 'Tất cả khối'), report.grades.map(value => h('option', { value, selected: scope.grade === value }, 'Khối ' + value)));
     const classroom = h('select', { id: 'school-class', onchange: event => setScope({ class_name: event.target.value, grade: event.target.value ? event.target.value.slice(0, 2) : scope.grade }) },
@@ -87,7 +140,8 @@
   }
   function render({ h, mount, query, onRoute, registerCleanup }) {
     const viewer = service().session();
-    if (!viewer) return login(h, mount, onRoute);
+    if (query.get('view') !== 'teachers') credentialNotice = null;
+    if (!viewer) { credentialNotice = null; return login(h, mount, onRoute); }
     const teacher = viewer.role === 'teacher';
     const logout = () => { service().logout(); onRoute(); };
     const className = query.get('class') || '';
@@ -95,7 +149,7 @@
     const errorId = query.get('error') || '';
     let report, errorData;
     try {
-      if (query.get('view') === 'teachers') return renderTeachers(h, mount, viewer, logout);
+      if (query.get('view') === 'teachers') return renderTeachers(h, mount, viewer, logout, onRoute);
       if (query.get('student')) {
         mount(window.ICanSchoolStudentReport.render(h, service().studentReport(requestedScope, query.get('student'), errorId), query));
         const heading = document.querySelector('.school-personal-hero h1'); heading.setAttribute('tabindex', '-1'); heading.focus({ preventScroll: true });
@@ -107,7 +161,7 @@
     catch (cause) {
       return mount(h('div', { class: 'school-panel school-portal school-error' },
         h('h1', {}, 'Chưa mở được báo cáo theo lựa chọn này'), h('p', {}, cause.message),
-        h('a', { class: 'btn', href: href(viewer) }, teacher ? 'Về báo cáo lớp ' + viewer.class_name : 'Xem lại toàn trường')));
+        h('a', { class: 'btn', href: href({ class_name: viewer.class_name || '' }) }, teacher ? (viewer.classes.length === 1 ? 'Về báo cáo lớp ' + viewer.class_name : 'Về báo cáo các lớp phụ trách') : 'Xem lại toàn trường')));
     }
     const scope = report.scope;
     const setScope = update => { location.hash = href({ ...scope, ...update }); };
@@ -130,15 +184,15 @@
     mount(h('div', { class: 'school-portal school-dashboard' },
       h('section', { class: 'school-dashboard-header' },
         h('div', {}, h('span', { class: 'identity-kicker' }, teacher ? 'KHÔNG GIAN GIÁO VIÊN' : 'KHÔNG GIAN NHÀ TRƯỜNG'),
-          h('h1', {}, teacher ? 'Báo cáo lớp ' + scope.class_name : report.school.name),
+          h('h1', {}, teacher ? (scope.class_name ? 'Báo cáo lớp ' + scope.class_name : 'Báo cáo các lớp phụ trách') : report.school.name),
           h('p', {}, teacher ? report.school.name : 'Thầy cô cùng nhìn rõ bức tranh năng lực tiếng Anh, để đồng hành với từng lớp học.')),
         accountActions(h, teacher ? viewer.name + ' (' + viewer.account + ')' : 'Báo cáo nhà trường', logout)),
       h('div', { class: 'school-context-line' },
         h('span', {}, window.ICanIdentity.icon('calendar', 18), `Năm học ${report.school.year}`), h('span', {}, `Đợt đánh giá ${report.school.date}`),
         h('a', { href: href({ ...scope, focus: 'skills' }), onclick: revisitSkills }, 'Phân tích từng kỹ năng', window.ICanIdentity.icon('chart', 17)),
         teacher ? null : h('a', { href: href({ view: 'teachers' }) }, 'Tài khoản giáo viên'),
-        teacher ? null : h('a', { href: href({ grade: 10, class_name: '10 Lí' }) }, 'Xem nhanh lớp 10 Lí', window.ICanIdentity.icon('arrow', 17))),
-      filters(h, report, teacher, setScope),
+        teacher || !report.classrooms.length ? null : h('a', { href: href({ grade: Number(report.classrooms[0].slice(0, 2)) || '', class_name: report.classrooms[0] }) }, 'Xem nhanh lớp ' + report.classrooms[0], window.ICanIdentity.icon('arrow', 17))),
+      filters(h, report, teacher, setScope, viewer),
       teacher ? null : h('div', { class: 'school-scope-heading', 'aria-live': 'polite' }, h('h2', {}, scope.label), h('p', {}, `Phạm vi này có ${report.summary.total} học sinh thuộc ${report.summary.classes} lớp, đang xem kết quả ${service().skills[scope.skill].toLowerCase()}.`)),
       window.ICanSchoolCharts.metrics(h, report), h('div', { class: 'school-charts-grid' }, chart.node, window.ICanSchoolCharts.histogram(h, report)),
       window.ICanSchoolInsights.render(h, report, { onSelect: key => setScope({ skill: key, focus: 'skills' }), onError: openError, selectedError: errorId, roster: errorData ? window.ICanSchoolErrorStudents.create(h, errorData, query) : null }),

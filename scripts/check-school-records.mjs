@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const storage = new Map();
-const context = vm.createContext({ window: {}, Date, URLSearchParams, sessionStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) } });
-for (const file of ['school-evidence.js', 'school-analysis.js', 'school-service.js', 'school-portal.js']) vm.runInContext(await readFile(new URL('../src/option-2/' + file, import.meta.url), 'utf8'), context, { filename: file });
+const context = vm.createContext({ window: { ICanDemo: { db: {}, save() {} } }, Date, URLSearchParams, sessionStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) } });
+for (const file of ['school-evidence.js', 'school-analysis.js', '../portal-accounts.js', 'school-service.js', 'school-portal.js']) vm.runInContext(await readFile(new URL('../src/option-2/' + file, import.meta.url), 'utf8'), context, { filename: file });
 const { ICanSchoolService: service, ICanSchoolEvidence: evidence, ICanSchoolPortal: links } = context.window;
 const scope = { grade: 10, class_name: '10 Lí', skill: 'W' };
 assert.throws(() => service.errorReport(scope, 'W-agreement'), error => error.code === 'unauthorized');
@@ -82,7 +82,8 @@ assert.notEqual(service.studentReport(scope, lastStudent.id).student.skills.L.sc
 assert.notEqual(service.studentReport(scope, lastStudent.id).evidence[0].options.A, 'Changed externally');
 
 const [teacher] = service.teacherAccounts();
-service.login(teacher.username, teacher.password);
+const teacherPassword = service.resetTeacherPassword(teacher.username).password;
+service.login(teacher.username, teacherPassword);
 const teacherScope = { skill: 'W' };
 const teacherGroup = service.errorReport(teacherScope, 'W-agreement');
 assert.equal(teacherGroup.report.scope.class_name, scope.class_name);

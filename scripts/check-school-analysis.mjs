@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const storage = new Map();
-const context = vm.createContext({ window: {}, Date, sessionStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) } });
-for (const file of ['school-evidence.js', 'school-analysis.js', 'school-service.js']) vm.runInContext(await readFile(new URL('../src/option-2/' + file, import.meta.url), 'utf8'), context, { filename: file });
+const context = vm.createContext({ window: { ICanDemo: { db: {}, save() {} } }, Date, sessionStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) } });
+for (const file of ['school-evidence.js', 'school-analysis.js', '../portal-accounts.js', 'school-service.js']) vm.runInContext(await readFile(new URL('../src/option-2/' + file, import.meta.url), 'utf8'), context, { filename: file });
 const { ICanSchoolService: service, ICanSchoolAnalysis: analysis, ICanSchoolEvidence: evidence } = context.window;
 service.login('chuyenhungyen', 'demo123');
 assert.equal(evidence.tasks.length, 12);

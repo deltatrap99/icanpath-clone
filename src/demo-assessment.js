@@ -343,6 +343,8 @@
     const scored = Object.keys(sk).filter((k) => sk[k].theta != null).sort((a, b) => sk[b].theta - sk[a].theta);
     const overallTheta = scored.length ? Math.round(scored.reduce((n, k) => n + sk[k].theta, 0) / scored.length * 100) / 100 : null;
     const strongest = scored[0] || 'L', focus = scored[scored.length - 1] || 'W';
+    // A strength is a skill clearly above the learner's own average and above the starter level. It never also appears under the skills to practise.
+    const strongSkills = scored.filter((k) => sk[k].theta > overallTheta && sk[k].theta >= 1).slice(0, 2);
     const totalAnswered = (s.answers || []).filter((a) => a.choice >= 0).length;
     const confidence = fixture ? 'medium' : scored.length < 4 || totalAnswered < 12 ? 'low' : 'medium';
     const labels = { L: 'Nghe thông tin chính', R: 'Đọc hiểu nội dung', S: 'Diễn đạt bằng lời nói', W: 'Trình bày ý bằng văn bản' };
@@ -359,8 +361,8 @@
         { text_vi: 'Em hãy ghi lại năm từ mới mỗi ngày và dùng từng từ trong một câu có nghĩa để ghi nhớ cách sử dụng.' },
         { text_vi: 'Em nên hoàn thành lại đầy đủ các phần đánh giá và trao đổi với giáo viên để xác nhận trình độ của mình.' },
       ],
-      strengths: scored.slice(0, 3).map((skill) => ({ skill, label_vi: labels[skill], evidence_vi: fixture ? `Kết quả ghi nhận khả năng thực hiện các nhiệm vụ ở mức ${sk[skill].cefr}.` : ['S', 'W'].includes(skill) ? 'Em đã nộp bài. Phần này chưa được chấm bằng AI.' : `Em đã trả lời đúng ${sk[skill].correct} trong tổng số ${sk[skill].answered} câu đã làm ở phần kiểm tra này.` })),
-      improvements: [focus, ...['W', 'S', 'R', 'L'].filter((k) => k !== focus)].slice(0, 3).map((skill) => ({ skill, label_vi: `Củng cố kỹ năng ${SKILL[skill].toLowerCase()}`, evidence_vi: sk[skill].theta == null ? 'Em cần hoàn thành phần kiểm tra này để hệ thống có đủ dữ liệu nhận xét năng lực.' : skill === 'W' ? 'Em nên luyện viết đoạn văn có câu mở ý, ví dụ cụ thể và câu kết để nội dung được liên kết rõ ràng.' : skill === 'S' ? 'Em nên nghe câu mẫu và luyện nói rõ từng cụm từ mỗi ngày để cải thiện cách diễn đạt.' : 'Em nên luyện nhận biết ý chính của bài trước khi tìm những thông tin chi tiết trong nội dung.' })),
+      strengths: strongSkills.map((skill) => ({ skill, label_vi: labels[skill], evidence_vi: fixture ? `Kết quả ghi nhận khả năng thực hiện các nhiệm vụ ở mức ${sk[skill].cefr}.` : ['S', 'W'].includes(skill) ? 'Em đã nộp bài. Phần này chưa được chấm bằng AI.' : `Em đã trả lời đúng ${sk[skill].correct} trong tổng số ${sk[skill].answered} câu đã làm ở phần kiểm tra này.` })),
+      improvements: [focus, ...['W', 'S', 'R', 'L'].filter((k) => k !== focus)].filter((k) => !strongSkills.includes(k)).slice(0, 3).map((skill) => ({ skill, label_vi: `Củng cố kỹ năng ${SKILL[skill].toLowerCase()}`, evidence_vi: sk[skill].theta == null ? 'Em cần hoàn thành phần kiểm tra này để hệ thống có đủ dữ liệu nhận xét năng lực.' : skill === 'W' ? 'Em nên luyện viết đoạn văn có câu mở ý, ví dụ cụ thể và câu kết để nội dung được liên kết rõ ràng.' : skill === 'S' ? 'Em nên nghe câu mẫu và luyện nói rõ từng cụm từ mỗi ngày để cải thiện cách diễn đạt.' : 'Em nên luyện nhận biết ý chính của bài trước khi tìm những thông tin chi tiết trong nội dung.' })),
       self_vs_actual: ['L', 'R', 'S', 'W'].map((skill) => {
         const self = s.profile?.self?.[skill] || (fixture ? 3 : null), actual = sk[skill].theta;
         const delta = actual == null || self == null ? null : actual - self;
