@@ -385,7 +385,7 @@ body.band-911 .instr{font-size:24px}
 .detail-option span{display:grid;gap:2px;min-width:0}.detail-option small{color:var(--muted);font-size:13.5px;line-height:1.45}
 .detail-option.on{border-color:var(--blue);background:var(--blue-l)}
 .detail-option:focus-within{outline:3px solid var(--blue);outline-offset:2px}
-.detail-phone{margin-top:8px}.detail-phone input[type=tel]{width:100%;margin:6px 0 10px}
+.detail-phone{margin-top:8px}.detail-phone input[type=text]{width:100%;margin:6px 0 12px}
 .detail-consent{display:flex;gap:10px;align-items:flex-start;font-weight:600;font-size:14px;line-height:1.5}
 .detail-consent input{width:auto;margin:3px 0 0;flex:none}
 .detail-teacher{margin:8px 0 0;font-size:15px;line-height:1.5;padding:14px 16px}

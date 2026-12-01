@@ -67,7 +67,7 @@
         actions(back('invite'))];
     }
     function phoneStep() {
-      const phone = h('input', { type: 'tel', id: 'detail-phone', inputmode: 'tel', autocomplete: 'tel', placeholder: 'Ví dụ 0912 345 678', value: state.phone, oninput: event => { state.phone = event.target.value; } });
+      const phone = h('input', { type: 'text', id: 'detail-phone', inputmode: 'tel', autocomplete: 'tel', placeholder: 'Ví dụ 0912 345 678', value: state.phone, oninput: event => { state.phone = event.target.value; } });
       const consent = h('input', { type: 'checkbox', id: 'detail-consent', checked: state.consent, onchange: event => { state.consent = event.target.checked; } });
       const tabs = h('div', { class: 'detail-channel', role: 'radiogroup', 'aria-label': 'Nhận mã qua' }, Object.entries(CHANNELS).map(([key, item]) => h('label', { class: state.channel === key ? 'on' : '' },
         h('input', { type: 'radio', name: 'detail-channel', value: key, checked: state.channel === key, onchange: () => { state.channel = key; state.error = ''; render(); } }), item.label)));
