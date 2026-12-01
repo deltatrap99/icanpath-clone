@@ -137,16 +137,16 @@ window.addEventListener('storage', (event) => {
 });
 const ROLE_HOME = { student: '#/', school: '#/school-portal', staff: '#/staff' };
 function roleSwitchPage(held, wanted) {
-  const labels = window.ICanRoles.labels;
+  const area = { student: 'phần dành cho học sinh', school: 'phần dành cho nhà trường và giáo viên', staff: 'khu vực nhân viên GE' };
   setMode('site');
   const switchRole = () => { window.ICanRoles.signOut(held); router(); };
   mount(h('div', { class: 'card center role-switch', style: 'max-width:540px;margin:30px auto' }, fox('study'),
-    h('h2', {}, `Bạn đang đăng nhập với vai ${labels[held]}`),
-    h('p', {}, `Mỗi lần chỉ dùng được một vai trên cùng một trình duyệt. Để vào khu vực dành cho ${labels[wanted]}, bạn hãy đăng xuất khỏi vai ${labels[held]} trước, sau đó đăng nhập lại bằng vai mới.`),
-    held === 'student' ? h('p', { class: 'small muted' }, 'Kết quả đã lưu của học sinh vẫn còn, bạn có thể mở lại bằng đường dẫn báo cáo bất cứ lúc nào.') : null,
+    h('h2', {}, `Bạn đang ở ${area[held]}`),
+    h('p', {}, `Để vào ${area[wanted]}, bạn hãy thoát khỏi ${area[held]} trước nhé, sau đó đăng nhập lại là dùng được ngay.`),
+    held === 'student' ? h('p', { class: 'small muted' }, 'Kết quả của học sinh vẫn được giữ lại, bạn có thể mở lại bất cứ lúc nào bằng đường dẫn báo cáo.') : null,
     h('div', { class: 'row', style: 'justify-content:center' },
-      h('a', { class: 'btn2', href: ROLE_HOME[held] }, `Ở lại vai ${labels[held]}`),
-      h('button', { type: 'button', class: 'btn', id: 'role-switch-confirm', onclick: switchRole }, `Đăng xuất vai ${labels[held]} và tiếp tục`))));
+      h('a', { class: 'btn2', href: ROLE_HOME[held] }, 'Ở lại đây'),
+      h('button', { type: 'button', class: 'btn', id: 'role-switch-confirm', onclick: switchRole }, 'Thoát và tiếp tục'))));
 }
 window.addEventListener('hashchange', router);
 window.addEventListener('DOMContentLoaded', router);
