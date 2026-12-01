@@ -1,95 +1,121 @@
-/* "Nhận bảng kết quả chi tiết": the pop-up shown on a student's result page, plus the card that reopens it.
-   Steps: invitation, choose a delivery channel (SMS, Zalo ZNS or through the teacher), confirmation.
-   This is a browser-local demo, a request is stored in ICanDemo.db.detail_requests and nothing is sent to a carrier.
-   Only a masked phone number is kept, so a production service must collect the full number on the server. */
+/* Full report gate. After the test a student sees a preview that ends at the overall level. The full report opens in
+   one of two ways: verify a phone number with a code sent by SMS or Zalo ZNS, or ask the teacher to send it later.
+   This is a browser-local demo. No message leaves the browser, so the code is shown on screen (demoShowCode) and only a
+   masked phone number is stored. A production service must send and check the code on the server. */
 (() => {
   'use strict';
-  const CHANNELS = {
-    sms: { label: 'Tin nhắn SMS', via: 'tin nhắn SMS', hint: 'Bảng kết quả được gửi đến số điện thoại em nhập, thường là số của phụ huynh.', phone: true },
-    zns: { label: 'Zalo (ZNS)', via: 'Zalo ZNS', hint: 'Bảng kết quả được gửi qua Zalo đến số điện thoại em nhập, số này cần có tài khoản Zalo.', phone: true },
-    teacher: { label: 'Nhận qua giáo viên', hint: 'Giáo viên của lớp nhận bảng kết quả và chuyển lại cho em, em không cần nhập số điện thoại.', phone: false },
-  };
+  const CHANNELS = { sms: { label: 'SMS', via: 'tin nhắn SMS' }, zns: { label: 'Zalo ZNS', via: 'Zalo ZNS' } };
   const PHONE = /^(?:0|\+?84)(3|5|7|8|9)\d{8}$/;
+  const OTP_TTL = 5 * 60 * 1000, OTP_RESEND = 30 * 1000, OTP_MAX_TRIES = 5;
   const later = token => 'ip_detail_later_' + token;
+  const unlockedKey = token => 'ip_report_unlocked_' + token;
   const normalise = value => String(value || '').replace(/[\s.\-()]/g, '');
   const toLocal = value => normalise(value).replace(/^\+?84/, '0');
   const mask = value => { const local = toLocal(value); return local.slice(0, 3) + ' *** ' + local.slice(-3); };
   const demo = () => window.ICanDemo;
   const records = () => { const d = demo(); if (!d?.db) return {}; if (!d.db.detail_requests || typeof d.db.detail_requests !== 'object') d.db.detail_requests = {}; return d.db.detail_requests; };
   const existing = token => records()[token] || null;
-  function save(token, student, channel, phone) {
-    const entry = { token, student_id: student.student_id || null, class_name: student.class_name || '', channel, phone_masked: CHANNELS[channel].phone ? mask(phone) : null, status: 'queued', created_at: Date.now() };
-    records()[token] = entry; demo()?.save?.();
-    return entry;
+  const remember = (token, student, entry) => { records()[token] = { token, student_id: student.student_id || null, class_name: student.class_name || '', created_at: Date.now(), ...entry }; demo()?.save?.(); };
+  const isUnlocked = token => { try { return localStorage.getItem(unlockedKey(token)) === '1'; } catch { return false; } };
+  const unlock = token => { try { localStorage.setItem(unlockedKey(token), '1'); } catch { /* the report stays open for this visit only */ } };
+
+  // One-time codes live in memory only, they expire after five minutes and allow five tries.
+  const pending = new Map();
+  function sendCode(token, channel, phone) {
+    const bytes = new Uint32Array(1); (globalThis.crypto || window.crypto).getRandomValues(bytes);
+    const code = String(100000 + (bytes[0] % 900000));
+    pending.set(token, { code, channel, phone: toLocal(phone), expires: Date.now() + OTP_TTL, sentAt: Date.now(), tries: 0 });
+    return code;
   }
-  const summary = entry => entry.channel === 'teacher'
-    ? 'Giáo viên của lớp sẽ nhận bảng kết quả và chuyển lại cho em.'
-    : `Bảng kết quả sẽ được gửi qua ${CHANNELS[entry.channel].via} đến số ${entry.phone_masked}.`;
+  function checkCode(token, input) {
+    const entry = pending.get(token);
+    if (!entry) return { ok: false, error: 'Em chưa nhận mã xác thực, em hãy gửi mã mới để tiếp tục.' };
+    if (Date.now() > entry.expires) { pending.delete(token); return { ok: false, error: 'Mã xác thực đã hết hạn sau 5 phút, em hãy gửi mã mới.' }; }
+    if (entry.tries >= OTP_MAX_TRIES) { pending.delete(token); return { ok: false, error: 'Em đã nhập sai quá 5 lần, em hãy gửi mã mới để thử lại.' }; }
+    if (normalise(input) !== entry.code) { entry.tries++; return { ok: false, error: `Mã xác thực chưa đúng, em còn ${OTP_MAX_TRIES - entry.tries} lần thử.` }; }
+    pending.delete(token);
+    return { ok: true, entry };
+  }
 
   function open(ctx) {
     const { h, token, student, mascot } = ctx;
     const previous = document.activeElement;
-    const saved = existing(token);
-    const state = { step: saved && ctx.reopen ? 'channel' : 'invite', channel: saved?.channel || 'sms', phone: '', consent: false, error: '' };
+    const state = { step: ctx.start || 'invite', channel: 'sms', phone: '', consent: false, error: '', code: '' };
     const panel = h('div', { class: 'ican-dialog card detail-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'detail-title' });
     const overlay = h('div', { class: 'ican-dialog-backdrop detail-backdrop', onclick: event => { if (event.target === overlay) dismiss(); } }, panel);
-    const close = () => { document.removeEventListener('keydown', onKey, true); overlay.remove(); if (previous?.focus) previous.focus(); ctx.onChange?.(); };
-    const dismiss = () => { if (state.step !== 'done' && !existing(token)) { try { localStorage.setItem(later(token), '1'); } catch { /* the pop-up simply may show again */ } } close(); };
+    let ticker = null;
+    const close = () => { clearInterval(ticker); document.removeEventListener('keydown', onKey, true); overlay.remove(); if (previous?.focus) previous.focus(); ctx.onChange?.(); };
+    const dismiss = () => { if (!existing(token) && !isUnlocked(token)) { try { localStorage.setItem(later(token), '1'); } catch { /* the pop-up may show again */ } } close(); };
     const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); dismiss(); } };
+    const mascotBox = () => h('div', { class: 'detail-mascot', 'aria-hidden': 'true' }, mascot ? mascot('cheer') : null);
+    const actions = (...buttons) => h('div', { class: 'row ican-dialog-actions' }, ...buttons);
+    const back = to => h('button', { type: 'button', class: 'btn2', onclick: () => go(to) }, 'Quay lại');
+    const errorLine = () => h('p', { class: 'detail-error', id: 'detail-error', role: 'alert', hidden: !state.error }, state.error);
 
     function invite() {
-      return [
-        h('div', { class: 'detail-mascot', 'aria-hidden': 'true' }, mascot ? mascot('cheer') : null),
-        h('h2', { id: 'detail-title' }, 'Em có muốn nhận bảng kết quả chi tiết không?'),
-        h('p', {}, 'Bảng kết quả chi tiết gồm điểm và trình độ của từng kỹ năng, nhận xét cho phần Nói và phần Viết, cùng lộ trình luyện tập dành riêng cho em, để em và phụ huynh dễ xem lại và lưu giữ.'),
-        h('div', { class: 'row ican-dialog-actions' },
-          h('button', { type: 'button', class: 'btn2', onclick: dismiss }, 'Để sau'),
-          h('button', { type: 'button', class: 'btn', id: 'detail-yes', onclick: () => go('channel') }, 'Có, em muốn nhận')),
-      ];
+      return [mascotBox(), h('h2', { id: 'detail-title' }, 'Em có muốn xem báo cáo đầy đủ không?'),
+        h('p', {}, 'Báo cáo đầy đủ gồm điểm từng kỹ năng, nhận xét và lộ trình luyện tập dành riêng cho em.'),
+        actions(h('button', { type: 'button', class: 'btn2', onclick: dismiss }, 'Để sau'), h('button', { type: 'button', class: 'btn', id: 'detail-yes', onclick: () => go('choose') }, 'Có, em muốn xem'))];
     }
-    function channelStep() {
-      const choice = CHANNELS[state.channel];
+    function choose() {
+      return [h('h2', { id: 'detail-title' }, 'Em muốn xem báo cáo bằng cách nào?'),
+        h('div', { class: 'detail-options' },
+          h('button', { type: 'button', class: 'detail-option', id: 'detail-pick-phone', onclick: () => go('phone') }, h('b', {}, 'Nhập số điện thoại để nhận mã xác thực')),
+          h('button', { type: 'button', class: 'detail-option', id: 'detail-pick-teacher', onclick: () => go('teacher') }, h('b', {}, 'Nhận qua giáo viên'))),
+        actions(back('invite'))];
+    }
+    function phoneStep() {
       const phone = h('input', { type: 'tel', id: 'detail-phone', inputmode: 'tel', autocomplete: 'tel', placeholder: 'Ví dụ 0912 345 678', value: state.phone, oninput: event => { state.phone = event.target.value; } });
       const consent = h('input', { type: 'checkbox', id: 'detail-consent', checked: state.consent, onchange: event => { state.consent = event.target.checked; } });
-      const error = h('p', { class: 'detail-error', id: 'detail-error', role: 'alert', hidden: !state.error }, state.error);
-      const options = Object.entries(CHANNELS).map(([key, item]) => h('label', { class: 'detail-option' + (state.channel === key ? ' on' : '') },
-        h('input', { type: 'radio', name: 'detail-channel', value: key, checked: state.channel === key, onchange: () => { state.channel = key; state.error = ''; render(); } }),
-        h('span', {}, h('b', {}, item.label), h('small', {}, item.hint))));
-      return [
-        h('h2', { id: 'detail-title' }, 'Em muốn nhận bảng kết quả bằng cách nào?'),
-        h('p', { class: 'small muted' }, 'Em chọn một cách nhận, hệ thống sẽ ghi nhận yêu cầu của em.'),
-        h('div', { class: 'detail-options', role: 'radiogroup', 'aria-label': 'Cách nhận bảng kết quả' }, options),
-        choice.phone ? h('div', { class: 'detail-phone' }, h('label', { for: 'detail-phone' }, 'Số điện thoại nhận bảng kết quả'), phone,
-          h('label', { class: 'detail-consent', for: 'detail-consent' }, consent, h('span', {}, 'Em đồng ý để ICANPath gửi bảng kết quả chi tiết đến số điện thoại này, em có thể nhờ phụ huynh nhập số của phụ huynh.'))) : h('p', { class: 'card tint-blue detail-teacher' }, `Giáo viên của lớp ${student.class_name || student.grade || ''} sẽ nhận bảng kết quả này và chuyển lại cho em, em không cần nhập thêm thông tin.`),
-        error,
-        h('div', { class: 'row ican-dialog-actions' },
-          h('button', { type: 'button', class: 'btn2', onclick: () => go('invite') }, 'Quay lại'),
-          h('button', { type: 'button', class: 'btn', id: 'detail-send', onclick: submit }, 'Gửi yêu cầu')),
-      ];
+      const tabs = h('div', { class: 'detail-channel', role: 'radiogroup', 'aria-label': 'Nhận mã qua' }, Object.entries(CHANNELS).map(([key, item]) => h('label', { class: state.channel === key ? 'on' : '' },
+        h('input', { type: 'radio', name: 'detail-channel', value: key, checked: state.channel === key, onchange: () => { state.channel = key; state.error = ''; render(); } }), item.label)));
+      return [h('h2', { id: 'detail-title' }, 'Nhập số điện thoại nhận mã xác thực'), h('p', { class: 'small muted' }, 'Em có thể nhập số của phụ huynh.'), tabs,
+        h('div', { class: 'detail-phone' }, h('label', { for: 'detail-phone' }, 'Số điện thoại'), phone,
+          h('label', { class: 'detail-consent', for: 'detail-consent' }, consent, h('span', {}, 'Em đồng ý nhận tin nhắn chứa mã xác thực đến số này.'))),
+        errorLine(), actions(back(ctx.start === 'phone' ? null : 'choose'), h('button', { type: 'button', class: 'btn', id: 'detail-send', onclick: sendFromPhone }, 'Gửi mã xác thực'))];
     }
-    function doneStep() {
-      const entry = existing(token);
-      return [
-        h('div', { class: 'detail-mascot', 'aria-hidden': 'true' }, mascot ? mascot('cheer') : null),
-        h('h2', { id: 'detail-title' }, 'Yêu cầu của em đã được ghi nhận'),
-        h('p', { id: 'detail-summary' }, entry ? summary(entry) : ''),
-        h('p', { class: 'small muted' }, 'Đây là bản trình diễn nên hệ thống chưa gửi tin nhắn thật, khi triển khai chính thức bảng kết quả sẽ được gửi theo cách em đã chọn.'),
-        h('div', { class: 'row ican-dialog-actions' }, h('button', { type: 'button', class: 'btn', id: 'detail-close', onclick: close }, 'Đóng')),
-      ];
+    function otpStep() {
+      const entry = pending.get(token);
+      const input = h('input', { type: 'text', id: 'detail-code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '6 chữ số', value: state.code, oninput: event => { state.code = event.target.value; } });
+      const resend = h('button', { type: 'button', class: 'btn-ghost small', id: 'detail-resend', onclick: resendCode }, 'Gửi lại mã');
+      const tick = () => { const wait = entry ? Math.ceil((entry.sentAt + OTP_RESEND - Date.now()) / 1000) : 0; resend.disabled = wait > 0; resend.textContent = wait > 0 ? `Gửi lại mã sau ${wait} giây` : 'Gửi lại mã'; };
+      ticker = setInterval(tick, 1000); tick();
+      return [h('h2', { id: 'detail-title' }, 'Nhập mã xác thực'),
+        h('p', {}, entry ? `Mã gồm 6 chữ số đã được gửi qua ${CHANNELS[entry.channel].via} đến số ${mask(entry.phone)}, mã có hiệu lực trong 5 phút.` : 'Em hãy gửi mã mới để tiếp tục.'),
+        ctx.demoShowCode !== false && entry ? h('p', { class: 'card tint-yellow detail-demo', id: 'detail-demo-code' }, `Bản demo chưa gửi tin nhắn thật, mã xác thực của em là ${entry.code}.`) : null,
+        input, errorLine(), h('div', { class: 'detail-resend' }, resend),
+        actions(back('phone'), h('button', { type: 'button', class: 'btn', id: 'detail-verify', onclick: verify }, 'Xác nhận'))];
     }
-    function submit() {
-      if (CHANNELS[state.channel].phone) {
-        if (!PHONE.test(normalise(state.phone))) { state.error = 'Em hãy nhập số điện thoại di động gồm 10 chữ số, bắt đầu bằng số 0, ví dụ 0912 345 678.'; return render(true); }
-        if (!state.consent) { state.error = 'Em hãy đánh dấu đồng ý nhận tin nhắn để chúng tôi có thể gửi bảng kết quả cho em.'; return render(true); }
-      }
-      save(token, student, state.channel, state.phone);
-      state.error = ''; go('done');
+    function teacherStep() {
+      return [h('h2', { id: 'detail-title' }, 'Nhận báo cáo qua giáo viên'),
+        h('p', {}, `Thầy cô lớp ${student.class_name || student.grade || ''} sẽ nhận yêu cầu của em và gửi báo cáo đầy đủ lại cho em sau.`),
+        actions(back(ctx.start === 'teacher' ? null : 'choose'), h('button', { type: 'button', class: 'btn', id: 'detail-teacher-send', onclick: requestTeacher }, 'Gửi yêu cầu'))];
     }
-    function go(step) { state.step = step; state.error = ''; render(); }
-    function render(focusError) {
-      panel.replaceChildren(...(state.step === 'invite' ? invite() : state.step === 'channel' ? channelStep() : doneStep()));
-      const target = focusError ? panel.querySelector('#detail-phone, #detail-send') : panel.querySelector('#detail-yes, .detail-option input:checked, #detail-close');
-      if (target) target.focus();
+    function teacherDone() {
+      return [mascotBox(), h('h2', { id: 'detail-title' }, 'Em đã nhờ thầy cô gửi báo cáo'), h('p', { id: 'detail-summary' }, 'Thầy cô sẽ gửi báo cáo đầy đủ lại cho em sau, em chưa cần làm thêm gì.'),
+        actions(h('button', { type: 'button', class: 'btn', id: 'detail-close', onclick: close }, 'Đóng'))];
+    }
+    function sendFromPhone() {
+      if (!PHONE.test(normalise(state.phone))) { state.error = 'Em hãy nhập số điện thoại di động gồm 10 chữ số, bắt đầu bằng số 0, ví dụ 0912 345 678.'; return render(true); }
+      if (!state.consent) { state.error = 'Em hãy đánh dấu đồng ý nhận tin nhắn để chúng tôi gửi mã xác thực cho em.'; return render(true); }
+      sendCode(token, state.channel, state.phone); state.code = ''; go('otp');
+    }
+    function resendCode() { const entry = pending.get(token); if (!entry) return go('phone'); sendCode(token, entry.channel, entry.phone); state.code = ''; state.error = ''; render(); }
+    function verify() {
+      const result = checkCode(token, state.code);
+      if (!result.ok) { state.error = result.error; return render(true); }
+      remember(token, student, { method: 'otp', channel: result.entry.channel, phone_masked: mask(result.entry.phone), status: 'verified' });
+      unlock(token); close(); ctx.onUnlock?.();
+    }
+    function requestTeacher() { remember(token, student, { method: 'teacher', channel: null, phone_masked: null, status: 'queued' }); go('teacherDone'); }
+    function go(step) { if (step === null) return dismiss(); state.step = step; state.error = ''; render(); }
+    function render(focusField) {
+      clearInterval(ticker);
+      const views = { invite, choose, phone: phoneStep, otp: otpStep, teacher: teacherStep, teacherDone };
+      panel.replaceChildren(...(views[state.step] || invite)());
+      const first = panel.querySelector('#detail-yes, #detail-pick-phone, #detail-phone, #detail-code, #detail-teacher-send, #detail-close');
+      const field = focusField ? panel.querySelector('#detail-phone, #detail-code') : null;
+      (field || first)?.focus();
     }
     document.addEventListener('keydown', onKey, true);
     document.body.append(overlay);
@@ -97,26 +123,30 @@
     return { close };
   }
 
-  // A result page opens the pop-up once per report. Choosing "Để sau" or sending a request stops it from returning on its own.
+  // A preview page opens the pop-up once per report. Choosing "Để sau" or sending a request stops it from returning on its own.
   function autoOpen(ctx) {
     let skip = false;
     try { skip = localStorage.getItem(later(ctx.token)) === '1'; } catch { /* treat as not seen */ }
-    if (skip || existing(ctx.token) || document.querySelector('.detail-backdrop')) return null;
+    if (skip || existing(ctx.token) || isUnlocked(ctx.token) || document.querySelector('.detail-backdrop')) return null;
     return open(ctx);
   }
-  function card(ctx) {
+  // The card under the preview. It stands in for the full report until the phone is verified.
+  function gateCard(ctx) {
     const { h, token } = ctx;
-    const entry = existing(token);
-    const box = h('div', { class: 'card noprint detail-card', id: 'detail-card' });
+    const box = h('div', { class: 'card detail-card', id: 'detail-card' });
     const draw = () => {
-      const current = existing(token);
+      const entry = existing(token);
+      const asked = entry?.method === 'teacher';
       box.replaceChildren(
-        h('h3', {}, 'Bảng kết quả chi tiết'),
-        h('p', { class: 'small muted' }, current ? summary(current) : 'Em có thể nhận bảng kết quả chi tiết qua tin nhắn SMS, Zalo ZNS hoặc nhờ giáo viên chuyển lại cho em.'),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: current ? 'btn2' : 'btn-blue', id: 'detail-open', onclick: () => open({ ...ctx, reopen: !!current, onChange: draw }) }, current ? 'Đổi cách nhận' : 'Nhận bảng kết quả chi tiết')));
+        h('h2', {}, 'Báo cáo đầy đủ'),
+        h('p', {}, 'Em đang xem phần tóm tắt trình độ. Báo cáo đầy đủ có điểm từng kỹ năng, nhận xét và lộ trình luyện tập, em hãy xác thực số điện thoại hoặc nhờ giáo viên gửi lại.'),
+        asked ? h('p', { class: 'card tint-green detail-status', id: 'detail-status' }, 'Em đã nhờ giáo viên gửi báo cáo, thầy cô sẽ gửi lại cho em sau.') : null,
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'btn', id: 'detail-open-phone', onclick: () => open({ ...ctx, start: 'phone', onChange: draw }) }, 'Nhận mã xác thực qua SMS hoặc ZNS'),
+          asked ? null : h('button', { type: 'button', class: 'btn2', id: 'detail-open-teacher', onclick: () => open({ ...ctx, start: 'teacher', onChange: draw }) }, 'Nhận qua giáo viên')));
     };
     draw();
     return box;
   }
-  window.ICanDetailRequest = { open, autoOpen, card, existing, mask, toLocal, PHONE, channels: CHANNELS };
+  window.ICanDetailRequest = { open, autoOpen, gateCard, isUnlocked, existing, mask, toLocal, PHONE, checkCode, sendCode, channels: CHANNELS };
 })();

@@ -78,5 +78,5 @@ Nội dung hiển thị đã được biên tập thành câu đầy đủ, rõ 
 ## Vai đăng nhập và bảng kết quả chi tiết
 
 - Mỗi trình duyệt chỉ giữ một vai đăng nhập tại một thời điểm (học sinh, nhà trường hoặc giáo viên, nhân viên GE). Khi vào khu vực của vai khác, trang `src/role-guard.js` yêu cầu đăng xuất vai hiện tại trước. Đây là lớp chặn ở trình duyệt cho bản demo, hệ thống thật cần chặn ở máy chủ.
-- Trang kết quả của học sinh tự mở popup mời nhận bảng kết quả chi tiết một lần cho mỗi báo cáo (`src/detail-request.js`). Học sinh chọn nhận qua SMS, Zalo ZNS hoặc qua giáo viên, và có thể đổi cách nhận bằng thẻ "Bảng kết quả chi tiết" ở cuối trang. Yêu cầu chỉ được lưu trong `ICanDemo.db.detail_requests` với số điện thoại đã che bớt, bản demo không gửi tin nhắn thật.
-
+- Sau khi làm bài, trang kết quả chỉ cho xem phần tóm tắt đến trình độ tổng thể. Báo cáo đầy đủ mở ra bằng một trong hai cách (`src/detail-request.js`): nhập số điện thoại để nhận mã xác thực 6 chữ số qua SMS hoặc Zalo ZNS rồi nhập mã, hoặc chọn nhận qua giáo viên để thầy cô gửi lại sau. Popup mời xem báo cáo tự hiện một lần cho mỗi báo cáo, thẻ "Báo cáo đầy đủ" dưới phần tóm tắt dùng để mở lại.
+- Mã xác thực hết hạn sau 5 phút, cho nhập tối đa 5 lần và chỉ gửi lại sau 30 giây. Bản demo không gửi tin nhắn thật nên mã được hiện trên màn hình (đặt `demoShowCode: false` khi nối với nhà cung cấp SMS thật). Chỉ số điện thoại đã che bớt được lưu trong `ICanDemo.db.detail_requests`, việc gửi và kiểm tra mã thật cần làm ở máy chủ.

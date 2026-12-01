@@ -908,15 +908,23 @@ async function resultPage(token, query = new URLSearchParams()) {
     h('div', { class: 'row' }, h('input', { type: 'text', value: link, readonly: true, style: 'flex:1 1 240px', 'aria-label': 'Link báo cáo' }),
       h('button', { class: 'btn-blue', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Đường dẫn báo cáo đã được sao chép để bạn có thể chia sẻ khi cần.')) }, 'Sao chép'),
       h('button', { class: 'btn2', onclick: () => window.print() }, 'In / Lưu PDF')));
+  const gate = window.ICanDetailRequest;
+  const unlocked = !gate || gate.isUnlocked(token);
+  const detailCtx = gate ? { h, token, student: r.student, mascot: (kind) => fox(kind), onUnlock: () => resultPage(token, query) } : null;
   const hero = h('section', { class: 'card hero result-hero' },
     fox(low ? 'study' : 'cheer', 'fox'),
     h('div', {}, h('div', { class: 'qmeta' }, `${r.student.school_name}, Lớp ${r.student.class_name || r.student.grade}, đợt kiểm tra ngày ${vnDate(r.student.test_date)}`),
       h('h1', { style: 'margin:.2em 0' }, `Kết quả của ${r.student.full_name}`),
       h('div', { class: 'row', style: 'gap:16px' }, h('div', { class: 'big-level' + (r.overall.cefr ? '' : ' pending') }, r.overall.cefr || 'Chưa có dữ liệu'),
         h('div', {}, h('b', {}, 'Trình độ tổng thể'), low && r.overall.cefr ? h('span', { class: 'badge warn', style: 'margin-left:6px' }, 'Tham khảo') : null, h('div', { class: 'small muted' }, levelSub)))),
-    h('div', { class: 'center noprint' }, qrNode(link), h('div', { class: 'small muted', style: 'margin-top:4px' }, 'Quét để mở báo cáo')));
+    unlocked ? h('div', { class: 'center noprint' }, qrNode(link), h('div', { class: 'small muted', style: 'margin-top:4px' }, 'Quét để mở báo cáo')) : null);
+  if (!unlocked) {
+    // Preview only: the page stops at the overall level until the phone is verified or the teacher sends the report.
+    mount(hero, gate.gateCard(detailCtx));
+    const timer = setTimeout(() => gate.autoOpen(detailCtx), 500); cleanup.push(() => clearTimeout(timer));
+    return;
+  }
   const path = r.learning_path;
-  const detailCtx = window.ICanDetailRequest ? { h, token, student: r.student, mascot: (kind) => fox(kind) } : null;
   mount(
     hero,
     IDENTITY ? h('nav', { class: 'report-quick-nav noprint', 'aria-label': 'Các phần trong báo cáo' }, [['#abilities', 'Em đã làm được'], ['#self-vs-actual', 'Hiểu mình hơn'], ['#learning-journey', 'Lộ trình học']].filter(([id]) => id !== '#learning-journey' || path?.units?.length).map(([id, label]) => h('a', { href: '#/r/' + token + '?focus=' + (id === '#learning-journey' ? 'journey' : id.slice(1)), onclick: event => { event.preventDefault(); document.getElementById(id.slice(1))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } }, label, IDENTITY.icon('chevron', 16)))) : null,
@@ -948,10 +956,8 @@ async function resultPage(token, query = new URLSearchParams()) {
         title: `Bước ${u.step}: ${u.title}`, sub: `${u.level}, ${u.unit}, ${u.cefr}`, extra: h('span', { class: 'small' }, u.focus_vi) })))) : null,
     feedbackCard(r),
     (r.products || []).length ? h('div', { class: 'card' }, h('h2', {}, 'Sản phẩm phù hợp trên ICAN'), h('div', { class: 'grid g3' }, r.products.map((p) => h('div', { class: 'card tint-blue', style: 'margin:0' }, h('b', {}, p.name), h('p', { class: 'small muted', style: 'margin:.3em 0 0' }, p.reason))))) : null,
-    detailCtx ? window.ICanDetailRequest.card(detailCtx) : null,
     share,
   );
-  if (detailCtx) { const timer = setTimeout(() => window.ICanDetailRequest.autoOpen(detailCtx), 500); cleanup.push(() => clearTimeout(timer)); }
   if (IDENTITY && query.get('focus') === 'journey') requestAnimationFrame(() => document.getElementById('learning-journey')?.scrollIntoView({ block: 'start' }));
 }
 function feedbackCard(r) {
