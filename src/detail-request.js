@@ -56,7 +56,7 @@
     const errorLine = () => h('p', { class: 'detail-error', id: 'detail-error', role: 'alert', hidden: !state.error }, state.error);
 
     function invite() {
-      return [mascotBox(), h('h2', { id: 'detail-title' }, 'Phụ huynh hoặc học sinh có muốn xem báo cáo đầy đủ không?'),
+      return [mascotBox(), h('h2', { id: 'detail-title' }, 'Phụ huynh/ Học sinh có muốn xem báo cáo đầy đủ không?'),
         h('p', {}, 'Báo cáo đầy đủ gồm điểm từng kỹ năng, nhận xét và lộ trình luyện tập dành riêng cho học sinh.'),
         actions(h('button', { type: 'button', class: 'btn2', onclick: dismiss }, 'Để sau'), h('button', { type: 'button', class: 'btn', id: 'detail-yes', onclick: () => go('choose') }, 'Có, tôi muốn xem'))];
     }
@@ -146,7 +146,7 @@
       const asked = entry?.method === 'teacher';
       box.replaceChildren(...[
         h('h2', {}, 'Báo cáo đầy đủ'),
-        h('p', {}, 'Đây là phần tóm tắt trình độ. Báo cáo đầy đủ có điểm từng kỹ năng, nhận xét và lộ trình luyện tập, phụ huynh hoặc học sinh có thể nhận mã xác thực qua số điện thoại, hoặc nhờ giáo viên gửi lại.'),
+        h('p', {}, 'Đây là phần tóm tắt trình độ. Báo cáo đầy đủ có điểm từng kỹ năng, nhận xét và lộ trình luyện tập, phụ huynh/ học sinh có thể nhận mã xác thực qua số điện thoại, hoặc nhờ giáo viên gửi lại.'),
         asked ? h('p', { class: 'card tint-green detail-status', id: 'detail-status' }, 'Đã gửi yêu cầu tới giáo viên, thầy cô sẽ gửi báo cáo lại sau.') : null,
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'btn', id: 'detail-open-phone', onclick: () => open({ ...ctx, start: 'phone', onChange: draw }) }, 'Nhận mã xác thực qua SMS hoặc ZNS'),

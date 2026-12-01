@@ -408,7 +408,7 @@
       const grade = Number(b.grade);
       if (!(c.grades || []).map(Number).includes(grade)) return fail(400, 'Khối lớp không thuộc đợt kiểm tra này.', 'invalid_grade');
       const contact = { email: String(b.contact?.email || '').trim().toLowerCase(), phone: String(b.contact?.phone || '').replace(/[\s.\-()]/g, '').replace(/^\+?84/, '0') };
-      if (!EMAIL.test(contact.email)) return fail(400, 'Vui lòng nhập địa chỉ email hợp lệ của phụ huynh hoặc học sinh.', 'invalid_email');
+      if (!EMAIL.test(contact.email)) return fail(400, 'Vui lòng nhập địa chỉ email hợp lệ của phụ huynh/ học sinh.', 'invalid_email');
       if (!PHONE.test(contact.phone)) return fail(400, 'Vui lòng nhập số điện thoại di động gồm 10 chữ số, bắt đầu bằng số 0.', 'invalid_phone');
       const token = D.uid('session'), school = D.db.schools.find((x) => x.id === c.school_id);
       const s = { token, student: { student_id: D.uid('student'), full_name: String(b.full_name).trim().slice(0, 80), grade, class_name: String(b.class_name || '').trim().slice(0, 20), school_id: c.school_id, campaign_id: c.id, school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date }, profile: copy(b.profile || {}), consent_assessment: true, consent_marketing: b.consent_marketing === true, status: 'active', section: 'U', deadline: Date.now() + MINUTES.U * 60000, created_at: Date.now(), progress: {}, answers: [], speaking: [], writing: null, result_token: null };
