@@ -233,18 +233,21 @@ async function joinPage(code) {
     setMode('site');
     return mount(h('div', { class: 'card center', style: 'max-width:520px;margin:30px auto' }, fox('study'), h('h2', {}, 'Không vào được đợt kiểm tra'), h('p', {}, e.message), h('a', { class: 'btn', href: '#/' }, 'Về trang chủ')));
   }
-  const f = { full_name: '', grade: info.grades.length === 1 ? info.grades[0] : null, class_name: '', score: '', no_score: false, program: null, periods_per_week: '', hours_out: null, extra: [], exams: '', self: {}, confident: null, hardest: null, goals: [], consent_assessment: false, consent_marketing: false };
+  const f = { full_name: '', email: '', phone: '', grade: info.grades.length === 1 ? info.grades[0] : null, class_name: '', score: '', no_score: false, program: null, periods_per_week: '', hours_out: null, extra: [], exams: '', self: {}, confident: null, hardest: null, goals: [], consent_assessment: false, consent_marketing: false };
   let step = 0;
-  const titles = ['Thông tin của em', 'Việc học tiếng Anh', 'Em tự đánh giá', 'Mục tiêu & xác nhận'];
+  const titles = ['Thông tin tham gia', 'Việc học tiếng Anh', 'Em tự đánh giá', 'Mục tiêu & xác nhận'];
   const render = () => {
     setBand(f.grade ? bandOf(f.grade) : null);
     const body = [IDENTITY?.onboardingGuide(h, step)];
     if (step === 0) {
       body.push(h('div', { class: 'listen-row' }, fox('hello', 'peri-join-friend', { width: 90, height: 98, style: 'width:90px;flex:none' }),
-        h('div', { class: 'bubble' }, `Chào em, chào mừng em đến với ICan Path tại ${info.school_name}. Em hãy dành khoảng 2 phút để điền thông tin trước khi bắt đầu bài kiểm tra.`)),
-        h('label', {}, 'Họ và tên'), h('input', { type: 'text', value: f.full_name, maxlength: 80, oninput: (e) => (f.full_name = e.target.value), autocomplete: 'off', placeholder: 'VD: Nguyễn Văn An' }),
+        h('div', { class: 'bubble' }, `Chào mừng phụ huynh và học sinh đến với ICANPath tại ${info.school_name}. Vui lòng dành khoảng 2 phút để điền thông tin trước khi bắt đầu bài kiểm tra.`)),
+        h('label', {}, 'Họ và tên học sinh'), h('input', { type: 'text', value: f.full_name, maxlength: 80, oninput: (e) => (f.full_name = e.target.value), autocomplete: 'off', placeholder: 'VD: Nguyễn Văn An' }),
         h('label', {}, 'Lớp (khối)'), chips(info.grades.map((g) => [g, 'Lớp ' + g]), (g) => f.grade === g, (g) => { f.grade = g; render(); }),
-        h('label', {}, 'Tên lớp (VD: 6A2)'), h('input', { type: 'text', value: f.class_name, maxlength: 20, oninput: (e) => (f.class_name = e.target.value), placeholder: 'VD: 6A2' }));
+        h('label', {}, 'Tên lớp (VD: 6A2)'), h('input', { type: 'text', value: f.class_name, maxlength: 20, oninput: (e) => (f.class_name = e.target.value), placeholder: 'VD: 6A2' }),
+        h('label', { for: 'join-email' }, 'Email liên hệ'), h('input', { type: 'text', id: 'join-email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'none', maxlength: 120, value: f.email, oninput: (e) => (f.email = e.target.value), placeholder: 'VD: phuhuynh@gmail.com' }),
+        h('label', { for: 'join-phone' }, 'Số điện thoại phụ huynh'), h('input', { type: 'text', id: 'join-phone', inputmode: 'tel', autocomplete: 'tel', maxlength: 16, value: f.phone, oninput: (e) => (f.phone = e.target.value), placeholder: 'VD: 0912 345 678', 'aria-describedby': 'join-phone-help' }),
+        h('p', { class: 'small muted', id: 'join-phone-help' }, 'Số điện thoại giúp giáo viên đối chiếu khi trả kết quả cho đúng học sinh hoặc phụ huynh.'));
     } else if (step === 1) {
       body.push(h('label', {}, 'Điểm tiếng Anh học kỳ / năm học gần nhất (0–10)'),
         h('div', { class: 'row' }, h('input', { type: 'number', min: 0, max: 10, step: 0.1, value: f.score, disabled: f.no_score, style: 'max-width:170px', inputmode: 'decimal', oninput: (e) => (f.score = e.target.value) }),
@@ -279,7 +282,9 @@ async function joinPage(code) {
         step < 3 ? h('button', { class: 'btn-lg btn-block', onclick: next }, 'Tiếp tục') : h('button', { class: 'btn-lg btn-block', id: 'start-assessment', onclick: submit }, 'Bắt đầu đánh giá'))));
   };
   const next = () => {
-    if (step === 0) { if (f.full_name.trim().length < 2) return toast('Em hãy nhập đầy đủ họ và tên để tiếp tục.'); if (!f.grade) return toast('Em hãy chọn khối lớp đang học để tiếp tục.'); }
+    if (step === 0) { if (f.full_name.trim().length < 2) return toast('Vui lòng nhập đầy đủ họ và tên học sinh để tiếp tục.'); if (!f.grade) return toast('Vui lòng chọn khối lớp của học sinh để tiếp tục.');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) return toast('Vui lòng nhập địa chỉ email hợp lệ, ví dụ phuhuynh@gmail.com.');
+      if (!/^0(3|5|7|8|9)\d{8}$/.test(f.phone.replace(/[\s.\-()]/g, '').replace(/^\+?84/, '0'))) return toast('Vui lòng nhập số điện thoại di động của phụ huynh gồm 10 chữ số, bắt đầu bằng số 0.'); }
     if (step === 1) { if (!f.no_score && f.score !== '' && (Number(f.score) < 0 || Number(f.score) > 10)) return toast('Em hãy nhập điểm tiếng Anh trong khoảng từ 0 đến 10.'); if (!f.no_score && f.score === '') return toast('Em hãy nhập điểm tiếng Anh gần nhất hoặc chọn "Chưa có điểm" để tiếp tục.'); if (!f.hours_out) return toast('Em hãy chọn thời gian học thêm hoặc tự học tiếng Anh mỗi tuần.'); }
     if (step === 2 && ['L', 'S', 'R', 'W'].some((k) => !f.self[k])) return toast('Em hãy chọn mức tự đánh giá phù hợp cho cả bốn kỹ năng trước khi tiếp tục.');
     step++; render();
@@ -287,7 +292,7 @@ async function joinPage(code) {
   const submit = async (ev) => {
     const btn = ev.currentTarget; btn.disabled = true;
     try {
-      const body = { join_code: code, full_name: f.full_name, grade: f.grade, class_name: f.class_name, consent_assessment: true, consent_marketing: f.consent_marketing === true,
+      const body = { join_code: code, full_name: f.full_name, contact: { email: f.email.trim(), phone: f.phone }, grade: f.grade, class_name: f.class_name, consent_assessment: true, consent_marketing: f.consent_marketing === true,
         profile: { score: f.no_score || f.score === '' ? null : Number(f.score), program: f.program, periods_per_week: f.periods_per_week === '' ? null : Number(f.periods_per_week), hours_out: f.hours_out, extra: f.extra, exams: f.exams, self: f.self, confident: f.confident, hardest: f.hardest, goals: f.goals } };
       const r = await api('/api/sessions', { method: 'POST', body });
       localStorage.setItem(LS.session, r.data.session_token); window.ICanRoles?.markStudent();
@@ -475,12 +480,12 @@ function consentBlock(f) {
   return h('section', { class: 'consent', 'aria-labelledby': 'consent-h' },
     h('h2', { id: 'consent-h' }, 'Xác nhận'),
     h('h3', {}, 'Thông tin và quyền riêng tư'),
-    h('p', {}, 'Bằng việc nhấn "Bắt đầu đánh giá", em xác nhận đã đọc và đồng ý với ', link('#/dieu-khoan', 'Điều khoản sử dụng'), ' và ', link('#/chinh-sach-du-lieu', 'Chính sách xử lý dữ liệu cá nhân'), ' của GE/ICAN.'),
+    h('p', {}, 'Bằng việc nhấn "Bắt đầu đánh giá", phụ huynh hoặc học sinh xác nhận đã đọc và đồng ý với ', link('#/dieu-khoan', 'Điều khoản sử dụng'), ' và ', link('#/chinh-sach-du-lieu', 'Chính sách xử lý dữ liệu cá nhân'), ' của GE/ICAN.'),
     h('p', {}, 'Việc xử lý thông tin học sinh và kết quả đánh giá được thực hiện theo chính sách trên và các yêu cầu về sự đồng ý hợp lệ của phụ huynh/người giám hộ (nếu áp dụng).'),
     h('h3', {}, 'Nhận thông tin từ GE/ICAN'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'consent-marketing', checked: f.consent_marketing === true, onchange: (e) => (f.consent_marketing = e.target.checked) }),
       h('span', {}, 'Tôi đồng ý nhận thông tin về các chương trình học tập, sản phẩm mới và ưu đãi từ GE/ICAN qua email hoặc số điện thoại đã đăng ký.')),
-    h('p', { class: 'small muted' }, h('em', {}, 'Việc nhận thông tin là lựa chọn không bắt buộc, em vẫn có thể tham gia đánh giá và nhận kết quả khi không chọn mục này.')));
+    h('p', { class: 'small muted' }, h('em', {}, 'Việc nhận thông tin là lựa chọn không bắt buộc, học sinh vẫn có thể tham gia đánh giá và nhận kết quả khi không chọn mục này.')));
 }
 const LEGAL_NOTE = 'Nội dung này mô tả cách ICANPath hoạt động và xử lý thông tin trên thiết bị của bạn, giúp bạn hiểu rõ phạm vi sử dụng trước khi tham gia.';
 const LEGAL = {
@@ -916,7 +921,7 @@ async function resultPage(token, query = new URLSearchParams()) {
       h('button', { class: 'btn2', onclick: () => window.print() }, 'In / Lưu PDF')));
   const gate = window.ICanDetailRequest;
   const unlocked = !gate || gate.isUnlocked(token);
-  const detailCtx = gate ? { h, token, student: r.student, mascot: (kind) => fox(kind), onUnlock: () => resultPage(token, query) } : null;
+  const detailCtx = gate ? { h, token, student: r.student, contact: r.contact, mascot: (kind) => fox(kind), onUnlock: () => resultPage(token, query) } : null;
   const hero = h('section', { class: 'card hero result-hero' },
     fox(low ? 'study' : 'cheer', 'fox'),
     h('div', {}, h('div', { class: 'qmeta' }, `${r.student.school_name}, Lớp ${r.student.class_name || r.student.grade}, đợt kiểm tra ngày ${vnDate(r.student.test_date)}`),
@@ -1274,10 +1279,10 @@ async function staffCampaign(body, id, me) {
       h('div', { class: 'row', style: 'margin-top:14px;gap:20px' }, qrNode(joinLink), h('div', { style: 'min-width:0' }, h('div', { class: 'qmeta' }, 'Mã tham gia'), h('div', { class: 'big-level', style: 'letter-spacing:6px' }, c.join_code), h('div', { class: 'small break' }, joinLink)))),
     h('div', { class: 'card' }, h('h2', {}, `Học sinh (${data.students.length})`),
       h('p', { class: 'small muted' }, 'Chỉ số độ tin cậy cho biết bài làm có đủ bằng chứng để đánh giá năng lực hay chưa, còn chỉ số tham gia phản ánh mức độ hoàn thành và tập trung của học sinh. Bạn có thể chọn "Chi tiết" để xem các thông tin giúp giải thích kết quả.'),
-      data.students.length ? tbl(['Họ tên', 'Lớp', 'Trạng thái', 'Kết quả', 'Độ tin cậy', 'Tham gia', ''], data.students.map((s) => {
+      data.students.length ? tbl(['Họ tên', 'Lớp', 'SĐT phụ huynh', 'Trạng thái', 'Kết quả', 'Độ tin cậy', 'Tham gia', ''], data.students.map((s) => {
         const cell = h('div', {});
         if (s.status === 'completed') cell.append(h('button', { class: 'btn-ghost small', onclick: () => resultLink(s.session_id, cell) }, 'Link/QR kết quả'));
-        return [h('b', {}, s.full_name), s.class_name || s.grade, s.status === 'completed' ? h('span', { class: 'badge ok' }, 'Hoàn thành') : h('span', { class: 'badge warn' }, `Đang làm (${s.section || 'Chưa có dữ liệu'})`),
+        return [h('b', {}, s.full_name), s.class_name || s.grade, s.contact_phone || 'Chưa có dữ liệu', s.status === 'completed' ? h('span', { class: 'badge ok' }, 'Hoàn thành') : h('span', { class: 'badge warn' }, `Đang làm (${s.section || 'Chưa có dữ liệu'})`),
           s.cefr_overall ? (s.confidence_level === 'low' ? h('span', {}, s.cefr_overall, h('span', { class: 'small muted' }, ' (tham khảo, chưa đủ tin cậy)')) : s.cefr_overall) : 'Chưa có dữ liệu',
           confidenceCell(s), s.engagement_score != null ? h('span', { class: 'small' }, `${s.engagement_score}/100`) : 'Chưa có dữ liệu', cell];
       })) : emptyState('Đợt kiểm tra hiện chưa có học sinh tham gia, bạn hãy gửi mã tham gia hoặc mã QR ở trên để học sinh bắt đầu làm bài.')));

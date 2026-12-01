@@ -237,6 +237,7 @@
         confidence_score: row.confidence_score ?? result?.confidence?.score ?? null,
         quality: Object.keys(row.quality || {}).length ? row.quality : result?.quality || result?.confidence?.quality || null,
         engagement_score: row.engagement_score ?? result?.quality?.engagement?.score ?? null,
+        contact_phone: session?.contact?.phone || null,
         _result: result, _profile: profile,
         _scores: { overall: num(result?.overall?.theta ?? row.theta_overall ?? row.avg?.overall), ...skillScores },
         _marketing: row.consent_marketing ?? session?.consent_marketing ?? profile.consent_marketing ?? student.consent_marketing ?? false,

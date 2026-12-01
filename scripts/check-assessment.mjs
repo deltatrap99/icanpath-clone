@@ -22,9 +22,17 @@ assert.equal(join.data.school_name, 'Galaxy Education');
 assert.equal(join.data.grades.length, 9);
 await assert.rejects(call('/api/join/AAAAAA'), { code: 'invalid_join_code', status: 404 });
 await assert.rejects(call('/api/sessions', 'POST', { join_code: 'E8YYZD', full_name: 'A', grade: 5 }), { code: 'invalid_name' });
+// Parent or student contact details are required before the test starts.
+const CONTACT = { email: 'phuhuynh@example.com', phone: '0912 345 678' };
+const named = { join_code: 'E8YYZD', full_name: 'Học sinh liên hệ', grade: 5 };
+await assert.rejects(call('/api/sessions', 'POST', named), { code: 'invalid_email' });
+await assert.rejects(call('/api/sessions', 'POST', { ...named, contact: { email: 'khong-hop-le', phone: CONTACT.phone } }), { code: 'invalid_email' });
+await assert.rejects(call('/api/sessions', 'POST', { ...named, contact: { email: CONTACT.email, phone: '12345' } }), { code: 'invalid_phone' });
+await assert.rejects(call('/api/sessions', 'POST', { ...named, contact: { email: CONTACT.email, phone: '0212345678' } }), { code: 'invalid_phone' });
+
 
 for (const grade of [4, 7, 10]) {
-  const started = await call('/api/sessions', 'POST', { join_code: 'E8YYZD', full_name: `Học sinh thử khối ${grade}`, grade, class_name: `${grade}A1`, profile: { self: { L: 2, R: 2, S: 2, W: 2 } } });
+  const started = await call('/api/sessions', 'POST', { join_code: 'E8YYZD', contact: CONTACT, full_name: `Học sinh thử khối ${grade}`, grade, class_name: `${grade}A1`, profile: { self: { L: 2, R: 2, S: 2, W: 2 } } });
   const token = started.data.session_token;
   let v = (await call('/api/session', 'GET', undefined, token)).data;
   assert.equal(v.section, 'U');
@@ -62,6 +70,8 @@ for (const grade of [4, 7, 10]) {
   const finished = await call('/api/session/finish', 'POST', {}, token);
   const resultToken = finished.data.result_token;
   const result = (await D.assessmentRequest('/api/results', { headers: { 'x-result-token': resultToken } })).data.result;
+  assert.equal(JSON.stringify(result.contact), JSON.stringify({ phone_masked: '091 *** 678', email_masked: 'p***@example.com' }), 'the report link carries masked contact details only');
+  assert(!JSON.stringify(result).includes('0912345678') && !JSON.stringify(result).includes('phuhuynh@'), 'the full phone number and email never appear in the result');
   assert.equal(result.student.grade, grade);
   assert.ok(result.overall.cefr);
   assert.ok(result.overall.note_vi.includes('không thay thế chứng chỉ CEFR'));
@@ -86,7 +96,7 @@ for (const grade of [4, 7, 10]) {
 }
 
 // Complete an empty attempt: no invented language ability for skipped tasks.
-const empty = (await call('/api/sessions', 'POST', { join_code: 'E8YYZD', full_name: 'Bài bỏ qua', grade: 7 })).data.session_token;
+const empty = (await call('/api/sessions', 'POST', { join_code: 'E8YYZD', contact: CONTACT, full_name: 'Bài bỏ qua', grade: 7 })).data.session_token;
 for (const section of ['U','L','R','S','W']) await call('/api/session/advance', 'POST', { section }, empty);
 const emptyResultToken = (await call('/api/session/finish', 'POST', {}, empty)).data.result_token;
 const emptyResult = db.results[emptyResultToken];
@@ -96,7 +106,7 @@ assert.equal(emptyResult.confidence.level, 'low');
 assert.equal(emptyResult.feedback.speaking.length, 0);
 
 // Expired section advances, and invalid/closed participation codes stay closed.
-const timed = (await call('/api/sessions', 'POST', { join_code: 'E8YYZD', full_name: 'Bài hết giờ', grade: 3 })).data.session_token;
+const timed = (await call('/api/sessions', 'POST', { join_code: 'E8YYZD', contact: CONTACT, full_name: 'Bài hết giờ', grade: 3 })).data.session_token;
 db.sessions[timed].deadline = Date.now() - 1000;
 assert.equal((await call('/api/session', 'GET', undefined, timed)).data.section, 'L');
 db.campaigns[0].status = 'closed';

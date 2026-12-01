@@ -337,6 +337,10 @@
     return { theta, cefr: cefr(theta), status: 'scored', illustrative: true };
   }
 
+  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  const PHONE = /^0(3|5|7|8|9)\d{8}$/;
+  const maskPhone = (phone) => phone.slice(0, 3) + ' *** ' + phone.slice(-3);
+  const maskEmail = (email) => email.replace(/^(.).*(@.*)$/, '$1***$2');
   D.makeResult = function makeResult(s) {
     const fixture = sampleSession(s);
     const sk = Object.fromEntries(['L', 'R', 'S', 'W'].map((k) => [k, skillScore(s, k, fixture)]));
@@ -351,6 +355,8 @@
     const abilities = { L: 'Em có thể nhận biết thông tin chính và những chi tiết quen thuộc trong một hội thoại ngắn.', R: 'Em có thể hiểu ý chính của những đoạn văn viết về học tập và đời sống hằng ngày.', S: 'Em có thể trình bày ý tưởng về một chủ đề gần gũi bằng những câu tiếng Anh đơn giản.', W: 'Em có thể viết một đoạn ngắn gồm ý chính và một số chi tiết giúp người đọc hiểu rõ nội dung.' };
     const result = {
       id: s.result_token || 'demo-result', copy_version: 3, student: copy(s.student),
+      // Only masked contact details travel with the report link, the full number stays with the school.
+      contact: s.contact ? { phone_masked: maskPhone(s.contact.phone), email_masked: maskEmail(s.contact.email) } : null,
       overall: { theta: overallTheta, cefr: cefr(overallTheta), estimated: true, note_vi: 'Kết quả mang tính tham chiếu và không thay thế chứng chỉ CEFR. Điểm trắc nghiệm được tính từ câu trả lời. Phần Nói, Viết và phát âm chưa được chấm bằng AI. Dữ liệu được lưu trên trình duyệt của em.' },
       skills: sk, use_of_english: skillScore(s, 'U', fixture),
       confidence: { level: confidence, score: fixture ? 78 : Math.min(82, Math.round(totalAnswered / 20 * 70) + scored.length * 5) },
@@ -401,8 +407,12 @@
       if (String(b.full_name || '').trim().length < 2) return fail(400, 'Em hãy nhập họ và tên.', 'invalid_name');
       const grade = Number(b.grade);
       if (!(c.grades || []).map(Number).includes(grade)) return fail(400, 'Khối lớp không thuộc đợt kiểm tra này.', 'invalid_grade');
+      const contact = { email: String(b.contact?.email || '').trim().toLowerCase(), phone: String(b.contact?.phone || '').replace(/[\s.\-()]/g, '').replace(/^\+?84/, '0') };
+      if (!EMAIL.test(contact.email)) return fail(400, 'Vui lòng nhập địa chỉ email hợp lệ của phụ huynh hoặc học sinh.', 'invalid_email');
+      if (!PHONE.test(contact.phone)) return fail(400, 'Vui lòng nhập số điện thoại di động gồm 10 chữ số, bắt đầu bằng số 0.', 'invalid_phone');
       const token = D.uid('session'), school = D.db.schools.find((x) => x.id === c.school_id);
       const s = { token, student: { student_id: D.uid('student'), full_name: String(b.full_name).trim().slice(0, 80), grade, class_name: String(b.class_name || '').trim().slice(0, 20), school_id: c.school_id, campaign_id: c.id, school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date }, profile: copy(b.profile || {}), consent_assessment: true, consent_marketing: b.consent_marketing === true, status: 'active', section: 'U', deadline: Date.now() + MINUTES.U * 60000, created_at: Date.now(), progress: {}, answers: [], speaking: [], writing: null, result_token: null };
+      s.contact = contact;
       D.db.sessions[token] = s; D.save();
       return response({ session_token: token }, 201);
     }
