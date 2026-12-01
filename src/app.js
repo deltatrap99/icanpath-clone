@@ -247,7 +247,7 @@ async function joinPage(code) {
         h('label', {}, 'Tên lớp (VD: 6A2)'), h('input', { type: 'text', value: f.class_name, maxlength: 20, oninput: (e) => (f.class_name = e.target.value), placeholder: 'VD: 6A2' }),
         h('label', { for: 'join-email' }, 'Email liên hệ'), h('input', { type: 'text', id: 'join-email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'none', maxlength: 120, value: f.email, oninput: (e) => (f.email = e.target.value), placeholder: 'VD: phuhuynh@gmail.com' }),
         h('label', { for: 'join-phone' }, 'Số điện thoại phụ huynh'), h('input', { type: 'text', id: 'join-phone', inputmode: 'tel', autocomplete: 'tel', maxlength: 16, value: f.phone, oninput: (e) => (f.phone = e.target.value), placeholder: 'VD: 0912 345 678', 'aria-describedby': 'join-phone-help' }),
-        h('p', { class: 'small muted', id: 'join-phone-help' }, 'Số điện thoại giúp giáo viên đối chiếu khi trả kết quả cho đúng học sinh hoặc phụ huynh.'));
+        h('p', { class: 'small muted', id: 'join-phone-help' }, 'Số điện thoại giúp hệ thống có thể đối chiếu chính xác khi trả kết quả cho đúng học sinh hoặc phụ huynh.'));
     } else if (step === 1) {
       body.push(h('label', {}, 'Điểm tiếng Anh học kỳ / năm học gần nhất (0–10)'),
         h('div', { class: 'row' }, h('input', { type: 'number', min: 0, max: 10, step: 0.1, value: f.score, disabled: f.no_score, style: 'max-width:170px', inputmode: 'decimal', oninput: (e) => (f.score = e.target.value) }),
