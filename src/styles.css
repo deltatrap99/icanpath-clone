@@ -405,3 +405,4 @@ body.band-911 .instr{font-size:24px}
 body .detail-dialog button.detail-option{border-radius:14px;padding:14px;background:#fff;background-image:none;color:var(--ink-strong);border:2px solid var(--line);box-shadow:none;justify-content:flex-start;text-align:left;font-weight:800;min-height:0}
 body .detail-dialog button.detail-option:hover,body .detail-dialog button.detail-option:focus-visible{border-color:var(--blue);background:var(--blue-l)}
 .detail-dialog #detail-code::placeholder{letter-spacing:normal;font-size:16px;font-weight:600}
+.role-switch-text{font-size:19px;font-weight:700;color:var(--ink-strong);margin:12px 0 4px}
