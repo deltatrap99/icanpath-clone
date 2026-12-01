@@ -1,12 +1,14 @@
 /* Full report gate. After the test a student sees a preview that ends at the overall level. The full report opens in
    one of two ways: verify a phone number with a code sent by SMS or Zalo ZNS, or ask the teacher to send it later.
-   This is a browser-local demo. No message leaves the browser, so the code is shown on screen (demoShowCode) and only a
+   This is a browser-local demo. No message leaves the browser, so every code is DEMO_CODE and only a
    masked phone number is stored. A production service must send and check the code on the server. */
 (() => {
   'use strict';
   const CHANNELS = { sms: { label: 'SMS', via: 'tin nhắn SMS' }, zns: { label: 'Zalo ZNS', via: 'Zalo ZNS' } };
   const PHONE = /^(?:0|\+?84)(3|5|7|8|9)\d{8}$/;
   const OTP_TTL = 5 * 60 * 1000, OTP_RESEND = 30 * 1000, OTP_MAX_TRIES = 5;
+  // No carrier is connected, so every code in this demo is the same. Set it to null once a real SMS or ZNS service sends the codes.
+  const DEMO_CODE = '123456';
   const later = token => 'ip_detail_later_' + token;
   const unlockedKey = token => 'ip_report_unlocked_' + token;
   const normalise = value => String(value || '').replace(/[\s.\-()]/g, '');
@@ -21,9 +23,9 @@
 
   // One-time codes live in memory only, they expire after five minutes and allow five tries.
   const pending = new Map();
-  function sendCode(token, channel, phone) {
+  function sendCode(token, channel, phone, fixed) {
     const bytes = new Uint32Array(1); (globalThis.crypto || window.crypto).getRandomValues(bytes);
-    const code = String(100000 + (bytes[0] % 900000));
+    const code = fixed || String(100000 + (bytes[0] % 900000));
     pending.set(token, { code, channel, phone: toLocal(phone), expires: Date.now() + OTP_TTL, sentAt: Date.now(), tries: 0 });
     return code;
   }
@@ -76,13 +78,12 @@
     }
     function otpStep() {
       const entry = pending.get(token);
-      const input = h('input', { type: 'text', id: 'detail-code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '6 chữ số', value: state.code, oninput: event => { state.code = event.target.value; } });
+      const input = h('input', { type: 'text', id: 'detail-code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: 'Nhập mã xác thực', value: state.code, oninput: event => { state.code = event.target.value; } });
       const resend = h('button', { type: 'button', class: 'btn-ghost small', id: 'detail-resend', onclick: resendCode }, 'Gửi lại mã');
       const tick = () => { const wait = entry ? Math.ceil((entry.sentAt + OTP_RESEND - Date.now()) / 1000) : 0; resend.disabled = wait > 0; resend.textContent = wait > 0 ? `Gửi lại mã sau ${wait} giây` : 'Gửi lại mã'; };
       ticker = setInterval(tick, 1000); tick();
       return [h('h2', { id: 'detail-title' }, 'Nhập mã xác thực'),
-        h('p', {}, entry ? `Mã gồm 6 chữ số đã được gửi qua ${CHANNELS[entry.channel].via} đến số ${mask(entry.phone)}, mã có hiệu lực trong 5 phút.` : 'Em hãy gửi mã mới để tiếp tục.'),
-        ctx.demoShowCode !== false && entry ? h('p', { class: 'card tint-yellow detail-demo', id: 'detail-demo-code' }, `Bản demo chưa gửi tin nhắn thật, mã xác thực của em là ${entry.code}.`) : null,
+        h('p', {}, entry ? `Mã xác thực đã được gửi qua ${CHANNELS[entry.channel].via} đến số ${mask(entry.phone)}, mã có hiệu lực trong 5 phút.` : 'Em hãy gửi mã mới để tiếp tục.'),
         input, errorLine(), h('div', { class: 'detail-resend' }, resend),
         actions(back('phone'), h('button', { type: 'button', class: 'btn', id: 'detail-verify', onclick: verify }, 'Xác nhận'))];
     }
@@ -98,9 +99,9 @@
     function sendFromPhone() {
       if (!PHONE.test(normalise(state.phone))) { state.error = 'Em hãy nhập số điện thoại di động gồm 10 chữ số, bắt đầu bằng số 0, ví dụ 0912 345 678.'; return render(true); }
       if (!state.consent) { state.error = 'Em hãy đánh dấu đồng ý nhận tin nhắn để chúng tôi gửi mã xác thực cho em.'; return render(true); }
-      sendCode(token, state.channel, state.phone); state.code = ''; go('otp');
+      sendCode(token, state.channel, state.phone, DEMO_CODE); state.code = ''; go('otp');
     }
-    function resendCode() { const entry = pending.get(token); if (!entry) return go('phone'); sendCode(token, entry.channel, entry.phone); state.code = ''; state.error = ''; render(); }
+    function resendCode() { const entry = pending.get(token); if (!entry) return go('phone'); sendCode(token, entry.channel, entry.phone, DEMO_CODE); state.code = ''; state.error = ''; render(); }
     function verify() {
       const result = checkCode(token, state.code);
       if (!result.ok) { state.error = result.error; return render(true); }
