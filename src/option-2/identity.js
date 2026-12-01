@@ -52,13 +52,27 @@
     }
     return el;
   }
+  // The consent box shown under the join code, and again on the join form when the visitor arrives from a shared link.
+  const CONSENT_KEY = 'ip_join_consent';
+  const consentGiven = () => { try { return window.sessionStorage.getItem(CONSENT_KEY) === '1'; } catch { return false; } };
+  const rememberConsent = () => { try { window.sessionStorage.setItem(CONSENT_KEY, '1'); } catch { /* the form asks again */ } };
+  function joinConsent(h, { id = 'identity-consent', checked = false, onchange } = {}) {
+    const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+    const box = h('input', { type: 'checkbox', id, checked, onchange: (event) => { event.target.removeAttribute('aria-invalid'); if (onchange) onchange(event); } });
+    return h('label', { class: 'identity-consent', for: id }, box,
+      h('span', {}, 'Tôi đồng ý tham gia/ cho phép học sinh do tôi đại diện tham gia bài đánh giá năng lực này, và đồng ý với ', link('#/dieu-khoan', 'Điều khoản sử dụng'), ' cùng ', link('#/chinh-sach-du-lieu', 'Chính sách xử lý dữ liệu cá nhân'), ' của ICAN.'));
+  }
   function renderHome({ h, mount, toast, hasSession, lastResult }) {
     const arrow = () => icon('arrow', 20);
     const code = h('input', { id: 'identity-join-code', type: 'text', placeholder: 'Nhập mã gồm 6 ký tự', maxlength: 6, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-describedby': 'identity-code-help', oninput: () => code.removeAttribute('aria-invalid') });
+    const consent = joinConsent(h, { checked: consentGiven() });
+    const agree = consent.querySelector('input');
     const start = (event) => {
       event.preventDefault();
       const value = code.value.trim().toUpperCase();
       if (!/^[A-Z0-9]{6}$/.test(value)) { code.setAttribute('aria-invalid', 'true'); code.focus(); return toast('Em hãy nhập mã tham gia gồm 6 chữ cái hoặc chữ số do thầy cô cung cấp.'); }
+      if (!agree.checked) { agree.setAttribute('aria-invalid', 'true'); agree.focus(); return toast('Vui lòng đánh dấu đồng ý trước khi vào làm bài.'); }
+      rememberConsent();
       location.hash = '#/join/' + value;
     };
     const focusCode = () => { code.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); code.focus({ preventScroll: true }); };
@@ -80,6 +94,7 @@
             h('label', { for: 'identity-join-code' }, 'Bắt đầu hành trình của em'),
             h('p', { id: 'identity-code-help' }, 'Em hãy nhập mã tham gia do thầy cô cung cấp để bắt đầu.'),
             h('div', { class: 'identity-code-field' }, icon('user', 22), code),
+            consent,
             h('button', { type: 'submit', class: 'btn-lg btn-block' }, 'Bắt đầu khám phá', arrow()),
             h('button', { type: 'button', class: 'identity-demo-link', onclick: () => { code.value = 'E8YYZD'; code.removeAttribute('aria-invalid'); code.focus(); toast('Mã tham gia E8YYZD đã được điền, em có thể bắt đầu.'); } }, 'Điền mã tham gia E8YYZD')),
           hasSession ? h('a', { class: 'identity-resume', href: '#/test' }, 'Tiếp tục bài đang làm', arrow()) : null,
@@ -131,6 +146,7 @@
     reflection: window.ICanReflection,
     journey: window.ICanJourney,
     schoolPortal: window.ICanSchoolPortal,
+    joinConsent, consentGiven, rememberConsent,
     lessonContent: window.ICanLessonContent,
     skillIcons,
     skillColors: { U: '#0057A5', L: '#3155D9', R: '#3155D9', S: '#FF8066', W: '#3155D9' },

@@ -234,7 +234,7 @@ async function joinPage(code) {
     setMode('site');
     return mount(h('div', { class: 'card center', style: 'max-width:520px;margin:30px auto' }, fox('study'), h('h2', {}, 'Không vào được đợt kiểm tra'), h('p', {}, e.message), h('a', { class: 'btn', href: '#/' }, 'Về trang chủ')));
   }
-  const f = { full_name: '', email: '', phone: '', grade: info.grades.length === 1 ? info.grades[0] : null, class_name: '', score: '', no_score: false, program: null, periods_per_week: '', hours_out: null, extra: [], exams: '', self: {}, confident: null, hardest: null, goals: [], consent_assessment: false, consent_marketing: false };
+  const f = { consent_agreed: !!IDENTITY?.consentGiven?.(), full_name: '', email: '', phone: '', grade: info.grades.length === 1 ? info.grades[0] : null, class_name: '', score: '', no_score: false, program: null, periods_per_week: '', hours_out: null, extra: [], exams: '', self: {}, confident: null, hardest: null, goals: [], consent_assessment: false, consent_marketing: false };
   let step = 0;
   const titles = ['Thông tin tham gia', 'Việc học tiếng Anh', 'Em tự đánh giá', 'Mục tiêu & xác nhận'];
   const render = () => {
@@ -250,7 +250,9 @@ async function joinPage(code) {
             h('label', {}, 'Tên lớp (VD: 6A2)'), h('input', { type: 'text', value: f.class_name, maxlength: 20, oninput: (e) => (f.class_name = e.target.value), placeholder: 'VD: 6A2' })]),
         h('label', { for: 'join-email' }, 'Email liên hệ'), h('input', { type: 'text', id: 'join-email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'none', maxlength: 120, value: f.email, oninput: (e) => (f.email = e.target.value), placeholder: 'VD: phuhuynh@gmail.com' }),
         h('label', { for: 'join-phone' }, 'Số điện thoại phụ huynh'), h('input', { type: 'text', id: 'join-phone', inputmode: 'tel', autocomplete: 'tel', maxlength: 16, value: f.phone, oninput: (e) => (f.phone = e.target.value), placeholder: 'VD: 0912 345 678', 'aria-describedby': 'join-phone-help' }),
-        h('p', { class: 'small muted', id: 'join-phone-help' }, 'Số điện thoại giúp hệ thống có thể đối chiếu chính xác khi trả kết quả cho đúng học sinh/ phụ huynh.'));
+        h('p', { class: 'small muted', id: 'join-phone-help' }, 'Số điện thoại giúp hệ thống có thể đối chiếu chính xác khi trả kết quả cho đúng học sinh/ phụ huynh.'),
+        // Visitors who typed the code on the home page already agreed there, a shared link brings them straight here.
+        f.consent_agreed ? null : IDENTITY.joinConsent(h, { id: 'join-consent', checked: false, onchange: (e) => { f.consent_agreed = e.target.checked; if (f.consent_agreed) IDENTITY.rememberConsent(); } }));
     } else if (step === 1) {
       body.push(h('label', {}, 'Điểm tiếng Anh học kỳ / năm học gần nhất (0–10)'),
         h('div', { class: 'row' }, h('input', { type: 'number', min: 0, max: 10, step: 0.1, value: f.score, disabled: f.no_score, style: 'max-width:170px', inputmode: 'decimal', oninput: (e) => (f.score = e.target.value) }),
@@ -286,6 +288,7 @@ async function joinPage(code) {
   };
   const next = () => {
     if (step === 0) { if (f.full_name.trim().length < 2) return toast('Vui lòng nhập đầy đủ họ và tên học sinh để tiếp tục.'); if (info.classes && info.classes.length && !f.class_name) return toast('Vui lòng chọn lớp của học sinh để tiếp tục.'); if (!f.grade) return toast('Vui lòng chọn khối lớp của học sinh để tiếp tục.');
+      if (!f.consent_agreed) { document.getElementById('join-consent')?.setAttribute('aria-invalid', 'true'); return toast('Vui lòng đánh dấu đồng ý trước khi tiếp tục.'); }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) return toast('Vui lòng nhập địa chỉ email hợp lệ, ví dụ phuhuynh@gmail.com.');
       if (!/^0(3|5|7|8|9)\d{8}$/.test(f.phone.replace(/[\s.\-()]/g, '').replace(/^\+?84/, '0'))) return toast('Vui lòng nhập số điện thoại di động của phụ huynh gồm 10 chữ số, bắt đầu bằng số 0.'); }
     if (step === 1) { if (!f.no_score && f.score !== '' && (Number(f.score) < 0 || Number(f.score) > 10)) return toast('Em hãy nhập điểm tiếng Anh trong khoảng từ 0 đến 10.'); if (!f.no_score && f.score === '') return toast('Em hãy nhập điểm tiếng Anh gần nhất hoặc chọn "Chưa có điểm" để tiếp tục.'); if (!f.hours_out) return toast('Em hãy chọn thời gian học thêm hoặc tự học tiếng Anh mỗi tuần.'); }
@@ -483,7 +486,6 @@ function consentBlock(f) {
   return h('section', { class: 'consent', 'aria-labelledby': 'consent-h' },
     h('h2', { id: 'consent-h' }, 'Xác nhận'),
     h('h3', {}, 'Thông tin và quyền riêng tư'),
-    h('p', {}, 'Bằng việc nhấn "Bắt đầu đánh giá", phụ huynh/ học sinh xác nhận đã đọc và đồng ý với ', link('#/dieu-khoan', 'Điều khoản sử dụng'), ' và ', link('#/chinh-sach-du-lieu', 'Chính sách xử lý dữ liệu cá nhân'), ' của GE/ICAN.'),
     h('p', {}, 'Việc xử lý thông tin học sinh và kết quả đánh giá được thực hiện theo chính sách trên và các yêu cầu về sự đồng ý hợp lệ của phụ huynh/người giám hộ (nếu áp dụng).'),
     h('h3', {}, 'Nhận thông tin từ GE/ICAN'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'consent-marketing', checked: f.consent_marketing === true, onchange: (e) => (f.consent_marketing = e.target.checked) }),
