@@ -374,3 +374,21 @@ body.band-911 .instr{font-size:24px}
 .portal-class-box{gap:8px 16px}.portal-class-choice{margin:0}
 #portal-accounts summary{cursor:pointer}
 #portal-accounts h3{margin:20px 0 8px}
+
+/* Role switch page and the detailed result request pop-up. */
+.role-switch .row{gap:12px;margin-top:16px}
+.detail-dialog{width:min(100%,520px);max-height:calc(100dvh - 32px);overflow-y:auto}
+.detail-mascot{display:flex;justify-content:center;height:104px;margin:-4px 0 8px;overflow:hidden}.detail-mascot img,.detail-mascot svg{width:auto;height:104px;max-width:100%}
+.detail-options{display:grid;gap:8px;margin:10px 0}
+.detail-option{display:flex;gap:12px;align-items:flex-start;border:2px solid var(--line);border-radius:14px;padding:10px 14px;cursor:pointer;background:#fff}
+.detail-option input{width:auto;margin:4px 0 0;flex:none}
+.detail-option span{display:grid;gap:2px;min-width:0}.detail-option small{color:var(--muted);font-size:13.5px;line-height:1.45}
+.detail-option.on{border-color:var(--blue);background:var(--blue-l)}
+.detail-option:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.detail-phone{margin-top:8px}.detail-phone input[type=tel]{width:100%;margin:6px 0 10px}
+.detail-consent{display:flex;gap:10px;align-items:flex-start;font-weight:600;font-size:14px;line-height:1.5}
+.detail-consent input{width:auto;margin:3px 0 0;flex:none}
+.detail-teacher{margin:8px 0 0;font-size:15px;line-height:1.5;padding:14px 16px}
+.detail-error{color:var(--red-t);font-weight:700;font-size:14px;margin:10px 0 0}
+.detail-card .row{gap:10px}
+@media (max-width:480px){.detail-dialog{padding:16px}.detail-dialog .ican-dialog-actions{flex-direction:column-reverse;align-items:stretch}.detail-dialog .ican-dialog-actions button{width:100%}}

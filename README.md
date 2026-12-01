@@ -74,3 +74,9 @@ Dữ liệu mẫu và các thay đổi được lưu trong localStorage của tr
 ## Quy tắc nội dung
 
 Nội dung hiển thị đã được biên tập thành câu đầy đủ, rõ ý, sử dụng dấu phẩy và từ nối để liệt kê thông tin. Các nguyên tắc được lưu trong AGENTS.md để những lần cập nhật sau tiếp tục áp dụng thống nhất. Khi mở báo cáo đã lưu, phần nhận xét sẽ được cập nhật theo cách viết mới, đồng thời giữ nguyên điểm số và dữ liệu bài làm.
+
+## Vai đăng nhập và bảng kết quả chi tiết
+
+- Mỗi trình duyệt chỉ giữ một vai đăng nhập tại một thời điểm (học sinh, nhà trường hoặc giáo viên, nhân viên GE). Khi vào khu vực của vai khác, trang `src/role-guard.js` yêu cầu đăng xuất vai hiện tại trước. Đây là lớp chặn ở trình duyệt cho bản demo, hệ thống thật cần chặn ở máy chủ.
+- Trang kết quả của học sinh tự mở popup mời nhận bảng kết quả chi tiết một lần cho mỗi báo cáo (`src/detail-request.js`). Học sinh chọn nhận qua SMS, Zalo ZNS hoặc qua giáo viên, và có thể đổi cách nhận bằng thẻ "Bảng kết quả chi tiết" ở cuối trang. Yêu cầu chỉ được lưu trong `ICanDemo.db.detail_requests` với số điện thoại đã che bớt, bản demo không gửi tin nhắn thật.
+

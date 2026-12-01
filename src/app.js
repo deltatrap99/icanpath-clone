@@ -118,10 +118,27 @@ function router() {
     'school-portal': () => IDENTITY?.schoolPortal ? IDENTITY.schoolPortal.render({ h, mount, query: q, onRoute: router, registerCleanup: fn => cleanup.push(fn) }) : home(),
     'dieu-khoan': () => legalPage('dieu-khoan'), 'chinh-sach-du-lieu': () => legalPage('chinh-sach-du-lieu'),
   };
+  const wantedRole = window.ICanRoles?.roleOfRoute(parts[0]);
+  const heldRole = window.ICanRoles?.conflict(wantedRole);
+  if (heldRole) return roleSwitchPage(heldRole, wantedRole);
   setMode(parts[0] === 'join' || parts[0] === 'test' ? 'focus' : parts[0] === 'school-portal' && IDENTITY?.schoolPortal ? 'school' : 'site');
   const schoolNav = document.querySelector('.identity-school-nav');
   if (schoolNav) { if (parts[0] === 'school-portal') schoolNav.setAttribute('aria-current', 'page'); else schoolNav.removeAttribute('aria-current'); }
   (routes[parts[0] || ''] || home)();
+}
+// A tab holds one signed-in role. Entering another role's pages asks the visitor to sign out of the current role first.
+const ROLE_HOME = { student: '#/', school: '#/school-portal', staff: '#/staff' };
+function roleSwitchPage(held, wanted) {
+  const labels = window.ICanRoles.labels;
+  setMode('site');
+  const switchRole = () => { window.ICanRoles.signOut(held); router(); };
+  mount(h('div', { class: 'card center role-switch', style: 'max-width:540px;margin:30px auto' }, fox('study'),
+    h('h2', {}, `Bạn đang đăng nhập với vai ${labels[held]}`),
+    h('p', {}, `Mỗi lần chỉ dùng được một vai trên cùng một trình duyệt. Để vào khu vực dành cho ${labels[wanted]}, bạn hãy đăng xuất khỏi vai ${labels[held]} trước, sau đó đăng nhập lại bằng vai mới.`),
+    held === 'student' ? h('p', { class: 'small muted' }, 'Kết quả đã lưu của học sinh vẫn còn, bạn có thể mở lại bằng đường dẫn báo cáo bất cứ lúc nào.') : null,
+    h('div', { class: 'row', style: 'justify-content:center' },
+      h('a', { class: 'btn2', href: ROLE_HOME[held] }, `Ở lại vai ${labels[held]}`),
+      h('button', { type: 'button', class: 'btn', id: 'role-switch-confirm', onclick: switchRole }, `Đăng xuất vai ${labels[held]} và tiếp tục`))));
 }
 window.addEventListener('hashchange', router);
 window.addEventListener('DOMContentLoaded', router);
@@ -267,7 +284,7 @@ async function joinPage(code) {
       const body = { join_code: code, full_name: f.full_name, grade: f.grade, class_name: f.class_name, consent_assessment: true, consent_marketing: f.consent_marketing === true,
         profile: { score: f.no_score || f.score === '' ? null : Number(f.score), program: f.program, periods_per_week: f.periods_per_week === '' ? null : Number(f.periods_per_week), hours_out: f.hours_out, extra: f.extra, exams: f.exams, self: f.self, confident: f.confident, hardest: f.hardest, goals: f.goals } };
       const r = await api('/api/sessions', { method: 'POST', body });
-      localStorage.setItem(LS.session, r.data.session_token);
+      localStorage.setItem(LS.session, r.data.session_token); window.ICanRoles?.markStudent();
       location.hash = '#/test';
     } catch (e) { toast(e.message); btn.disabled = false; }
   };
@@ -279,6 +296,7 @@ const T = { view: null, offset: 0, pending: new Map(), introSeen: new Set(), cel
 
 async function testPage() {
   if (!sessionToken()) { toast('Thiết bị này chưa lưu bài làm của em, em hãy nhập mã tham gia để bắt đầu.'); location.hash = '#/'; return; }
+  window.ICanRoles?.markStudent();
   T.pending = new Map(); T.introSeen = new Set(); T.celebrated = new Set(); T.busy = false; T.advancing = false; T.select = null; T.check = null;
   mount(h('div', { class: 'lesson' }, loading()));
   const iv = setInterval(tick, 500);
@@ -868,6 +886,7 @@ async function resultPage(token, query = new URLSearchParams()) {
   }
   localStorage.setItem(LS.result, token);
   sessionStorage.setItem('ip_result_tok', token);
+  window.ICanRoles?.markStudent();
   setBand(bandOf(r.student.grade));
   const link = publicLink('/r/' + token);
   const sk = r.skills;
@@ -897,6 +916,7 @@ async function resultPage(token, query = new URLSearchParams()) {
         h('div', {}, h('b', {}, 'Trình độ tổng thể'), low && r.overall.cefr ? h('span', { class: 'badge warn', style: 'margin-left:6px' }, 'Tham khảo') : null, h('div', { class: 'small muted' }, levelSub)))),
     h('div', { class: 'center noprint' }, qrNode(link), h('div', { class: 'small muted', style: 'margin-top:4px' }, 'Quét để mở báo cáo')));
   const path = r.learning_path;
+  const detailCtx = window.ICanDetailRequest ? { h, token, student: r.student, mascot: (kind) => fox(kind) } : null;
   mount(
     hero,
     IDENTITY ? h('nav', { class: 'report-quick-nav noprint', 'aria-label': 'Các phần trong báo cáo' }, [['#abilities', 'Em đã làm được'], ['#self-vs-actual', 'Hiểu mình hơn'], ['#learning-journey', 'Lộ trình học']].filter(([id]) => id !== '#learning-journey' || path?.units?.length).map(([id, label]) => h('a', { href: '#/r/' + token + '?focus=' + (id === '#learning-journey' ? 'journey' : id.slice(1)), onclick: event => { event.preventDefault(); document.getElementById(id.slice(1))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } }, label, IDENTITY.icon('chevron', 16)))) : null,
@@ -928,8 +948,10 @@ async function resultPage(token, query = new URLSearchParams()) {
         title: `Bước ${u.step}: ${u.title}`, sub: `${u.level}, ${u.unit}, ${u.cefr}`, extra: h('span', { class: 'small' }, u.focus_vi) })))) : null,
     feedbackCard(r),
     (r.products || []).length ? h('div', { class: 'card' }, h('h2', {}, 'Sản phẩm phù hợp trên ICAN'), h('div', { class: 'grid g3' }, r.products.map((p) => h('div', { class: 'card tint-blue', style: 'margin:0' }, h('b', {}, p.name), h('p', { class: 'small muted', style: 'margin:.3em 0 0' }, p.reason))))) : null,
+    detailCtx ? window.ICanDetailRequest.card(detailCtx) : null,
     share,
   );
+  if (detailCtx) { const timer = setTimeout(() => window.ICanDetailRequest.autoOpen(detailCtx), 500); cleanup.push(() => clearTimeout(timer)); }
   if (IDENTITY && query.get('focus') === 'journey') requestAnimationFrame(() => document.getElementById('learning-journey')?.scrollIntoView({ block: 'start' }));
 }
 function feedbackCard(r) {
