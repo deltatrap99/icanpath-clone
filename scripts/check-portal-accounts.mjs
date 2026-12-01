@@ -8,7 +8,7 @@ const memory = new Map();
 const sessionMemory = new Map();
 const context = vm.createContext({
   window: {}, crypto: webcrypto, URL, URLSearchParams, console, Date, Math, Set, Map, Blob,
-  localStorage: { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, String(value)) },
+  localStorage: { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, String(value)), removeItem: key => memory.delete(key) },
   sessionStorage: { getItem: key => sessionMemory.get(key) ?? null, setItem: (key, value) => sessionMemory.set(key, String(value)), removeItem: key => sessionMemory.delete(key) },
   document: { addEventListener() {} },
 });

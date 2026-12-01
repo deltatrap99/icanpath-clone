@@ -120,6 +120,7 @@ function router() {
   };
   const wantedRole = window.ICanRoles?.roleOfRoute(parts[0]);
   const heldRole = window.ICanRoles?.conflict(wantedRole);
+  shownHeld = heldRole || null;
   if (heldRole) return roleSwitchPage(heldRole, wantedRole);
   setMode(parts[0] === 'join' || parts[0] === 'test' ? 'focus' : parts[0] === 'school-portal' && IDENTITY?.schoolPortal ? 'school' : 'site');
   const schoolNav = document.querySelector('.identity-school-nav');
@@ -127,6 +128,13 @@ function router() {
   (routes[parts[0] || ''] || home)();
 }
 // A tab holds one signed-in role. Entering another role's pages asks the visitor to sign out of the current role first.
+let shownHeld = null;
+// Another tab signed in or out of a role, so this tab re-checks whether the current page is still allowed.
+window.addEventListener('storage', (event) => {
+  if (!window.ICanRoles?.keys.includes(event.key) && event.key !== 'icanpath_clone_v1') return;
+  const part = (location.hash.slice(1).split('?')[0].split('/').filter(Boolean)[0]) || '';
+  if ((window.ICanRoles.conflict(window.ICanRoles.roleOfRoute(part)) || null) !== shownHeld) router();
+});
 const ROLE_HOME = { student: '#/', school: '#/school-portal', staff: '#/staff' };
 function roleSwitchPage(held, wanted) {
   const labels = window.ICanRoles.labels;

@@ -4,6 +4,8 @@
   const SCHOOL = { id: 'HY-SCHOOL-DEMO', name: 'THPT Chuyên Hưng Yên', year: '2026-2027', date: '17/11/2026' };
   const SESSION_KEY = 'ip_school_session_v1';
   const SESSION_DURATION = 8 * 3600000;
+  // Shared by every tab of this browser so one signed-in role cannot be mixed with another role in a second tab.
+  const sessionStore = () => globalThis.localStorage || globalThis.sessionStorage;
   const GRADES = [10, 11, 12];
   const LEVELS = ['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1'];
   const SKILLS = { overall: 'Tổng thể', L: 'Nghe', R: 'Đọc', S: 'Nói', W: 'Viết' };
@@ -68,7 +70,7 @@
   }
   function session() {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+      const saved = JSON.parse(sessionStore().getItem(SESSION_KEY) || 'null');
       const account = saved && accountsApi.get(saved.account);
       const now = Date.now();
       if (!account || account.active === false || saved.school_id !== account.school_id || !Number.isFinite(saved.expires_at) || saved.expires_at <= now || saved.expires_at > now + SESSION_DURATION) return null;
@@ -78,10 +80,10 @@
   function login(username, password) {
     const account = accountsApi.verify(username, password);
     if (!account) fail('Tên đăng nhập hoặc mật khẩu chưa đúng, thầy cô vui lòng kiểm tra và thử lại.', 'invalid_credentials');
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ school_id: account.school_id, account: account.username, expires_at: Date.now() + SESSION_DURATION }));
+    sessionStore().setItem(SESSION_KEY, JSON.stringify({ school_id: account.school_id, account: account.username, expires_at: Date.now() + SESSION_DURATION }));
     return session();
   }
-  function logout() { sessionStorage.removeItem(SESSION_KEY); }
+  function logout() { sessionStore().removeItem(SESSION_KEY); }
   function requireSchool() {
     const viewer = session();
     if (viewer?.role !== 'school') fail('Vui lòng dùng tài khoản nhà trường để quản lý tài khoản giáo viên.', 'forbidden');

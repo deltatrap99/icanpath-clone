@@ -7,11 +7,11 @@ import { webcrypto } from 'node:crypto';
 const memory = new Map(), sessionMemory = new Map();
 const context = vm.createContext({
   window: {}, crypto: webcrypto, URL, URLSearchParams, console, Date, Math, Set, Map, Blob,
-  localStorage: { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, String(value)) },
+  localStorage: { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, String(value)), removeItem: key => memory.delete(key) },
   sessionStorage: { getItem: key => sessionMemory.get(key) ?? null, setItem: (key, value) => sessionMemory.set(key, String(value)), removeItem: key => sessionMemory.delete(key) },
   document: { addEventListener() {} },
 });
-context.window.sessionStorage = context.sessionStorage;
+context.window.localStorage = context.localStorage;
 for (const file of ['demo-core.js', 'audio-manifest.js', 'demo-assessment.js', 'portal-accounts.js', 'demo-staff.js', 'option-2/school-evidence.js', 'option-2/school-analysis.js', 'option-2/school-service.js', 'role-guard.js']) vm.runInContext(readFileSync(new URL('../src/' + file, import.meta.url), 'utf8'), context, { filename: file });
 const { ICanRoles: roles, ICanSchoolService: service, ICanDemo: D } = context.window;
 
@@ -48,4 +48,13 @@ assert.equal(roles.conflict('school'), 'staff');
 roles.signOut('staff');
 assert.equal(D.db.me, null);
 assert.equal(roles.conflict('school'), null);
+// The state is shared by every tab: a role signed in on one tab blocks the other roles on any tab, and expires on its own.
+service.login('chuyenhungyen', 'demo123');
+assert(memory.has('ip_school_session_v1'), 'the school session is stored where every tab can see it');
+assert.equal(roles.conflict('student'), 'school');
+roles.signOut('school');
+roles.markStudent();
+assert(Number(memory.get('ip_role_student')) > Date.now());
+memory.set('ip_role_student', String(Date.now() - 1));
+assert.equal(roles.conflict('school'), null, 'a student role that has expired no longer blocks anything');
 console.log('role guard checks passed');
