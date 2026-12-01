@@ -69,6 +69,7 @@
     return record && record.active !== false && record.pass_hash === passwordHash(record.username, String(password ?? '')) ? record : null;
   }
   function list(schoolId) { return ensure().filter(record => record.school_id === schoolId).map(publicView); }
+  const listAll = () => ensure().map(publicView);
   function create({ school_id, username, role = 'teacher', classes, grade, name }) {
     const login = String(username ?? '').trim().toLowerCase();
     if (!USERNAME.test(login)) fail('Tên đăng nhập cần có từ 3 đến 64 ký tự, gồm chữ thường, số, dấu chấm, gạch dưới hoặc gạch ngang.', 'invalid_username');
@@ -121,5 +122,5 @@
     for (const seed of seedList) if (!seeds.some(item => item.username === seed.username)) seeds.push(seed);
     if (classes) { const previous = classProvider; classProvider = schoolId => { const own = classes(schoolId); return own && own.length ? own : previous(schoolId); }; }
   }
-  window.ICanPortalAccounts = { hash: passwordHash, register, get, verify, list, create, reset, revoke, update, classes: classesOf, classKey, gradeOf, resolveClasses };
+  window.ICanPortalAccounts = { hash: passwordHash, register, get, verify, list, listAll, create, reset, revoke, update, classes: classesOf, classKey, gradeOf, resolveClasses };
 })();

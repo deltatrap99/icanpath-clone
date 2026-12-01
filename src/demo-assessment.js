@@ -172,7 +172,14 @@
   function campaignByCode(code) {
     const c = D.db.campaigns.find((x) => String(x.join_code).toUpperCase() === String(code || '').trim().toUpperCase());
     if (!c) return fail(404, 'Mã tham gia không tồn tại. Em hãy kiểm tra lại mã do thầy cô cung cấp.', 'invalid_join_code');
-    if (c.status !== 'open') return fail(403, 'Đợt kiểm tra đã đóng. Em vui lòng liên hệ thầy cô.', 'campaign_closed');
+    if (c.status !== 'open') return fail(403, 'Đợt kiểm tra đã đóng. Vui lòng liên hệ thầy cô.', 'campaign_closed');
+    // Campaigns created with a date range only accept students from the first to the last day, older campaigns stay open until they are closed.
+    if (c.end_date) {
+      const now = new Date(), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const show = (iso) => iso.split('-').reverse().join('/');
+      if (day < (c.start_date || c.test_date)) return fail(403, `Đợt kiểm tra chưa bắt đầu, vui lòng quay lại từ ngày ${show(c.start_date || c.test_date)}.`, 'campaign_not_started');
+      if (day > c.end_date) return fail(403, `Đợt kiểm tra đã kết thúc vào ngày ${show(c.end_date)}, vui lòng liên hệ thầy cô.`, 'campaign_ended');
+    }
     return c;
   }
   function getSession(options) {
@@ -400,7 +407,7 @@
     if ((match = path.match(/^\/api\/join\/([^/]+)$/)) && method === 'GET') {
       const c = campaignByCode(decodeURIComponent(match[1]));
       const school = D.db.schools.find((x) => x.id === c.school_id);
-      return response({ school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date, grades: copy(c.grades), campaign_id: c.id, join_code: c.join_code });
+      return response({ school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date, start_date: c.start_date || c.test_date, end_date: c.end_date || c.test_date, classes: copy(c.classes || []), grades: copy(c.grades), campaign_id: c.id, join_code: c.join_code });
     }
     if (path === '/api/sessions' && method === 'POST') {
       const c = campaignByCode(b.join_code);
@@ -410,8 +417,16 @@
       const contact = { email: String(b.contact?.email || '').trim().toLowerCase(), phone: String(b.contact?.phone || '').replace(/[\s.\-()]/g, '').replace(/^\+?84/, '0') };
       if (!EMAIL.test(contact.email)) return fail(400, 'Vui lòng nhập địa chỉ email hợp lệ của phụ huynh/ học sinh.', 'invalid_email');
       if (!PHONE.test(contact.phone)) return fail(400, 'Vui lòng nhập số điện thoại di động gồm 10 chữ số, bắt đầu bằng số 0.', 'invalid_phone');
+      let className = String(b.class_name || '').trim();
+      if ((c.classes || []).length) {
+        const key = (v) => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const match = c.classes.find((name) => key(name) === key(className));
+        if (!match) return fail(400, 'Lớp này không thuộc đợt kiểm tra, vui lòng chọn lại lớp của học sinh.', 'invalid_class');
+        if (Number((/^\s*(\d{1,2})/.exec(match) || [])[1]) !== grade) return fail(400, 'Lớp đã chọn không thuộc khối này, vui lòng chọn lại.', 'invalid_class');
+        className = match;
+      }
       const token = D.uid('session'), school = D.db.schools.find((x) => x.id === c.school_id);
-      const s = { token, student: { student_id: D.uid('student'), full_name: String(b.full_name).trim().slice(0, 80), grade, class_name: String(b.class_name || '').trim().slice(0, 20), school_id: c.school_id, campaign_id: c.id, school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date }, profile: copy(b.profile || {}), consent_assessment: true, consent_marketing: b.consent_marketing === true, status: 'active', section: 'U', deadline: Date.now() + MINUTES.U * 60000, created_at: Date.now(), progress: {}, answers: [], speaking: [], writing: null, result_token: null };
+      const s = { token, student: { student_id: D.uid('student'), full_name: String(b.full_name).trim().slice(0, 80), grade, class_name: className.slice(0, 20), school_id: c.school_id, campaign_id: c.id, school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date }, profile: copy(b.profile || {}), consent_assessment: true, consent_marketing: b.consent_marketing === true, status: 'active', section: 'U', deadline: Date.now() + MINUTES.U * 60000, created_at: Date.now(), progress: {}, answers: [], speaking: [], writing: null, result_token: null };
       s.contact = contact;
       D.db.sessions[token] = s; D.save();
       return response({ session_token: token }, 201);

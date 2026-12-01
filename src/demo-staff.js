@@ -328,10 +328,66 @@
     const last = dates[dates.length - 1] || new Date().toISOString().slice(0, 10);
     const [year, month, day] = last.split('-').map(Number);
     const start = month >= 8 ? year : year - 1;
-    return { school: { id: school.id, name: school.name, year: `${start}-${start + 1}`, date: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}` }, students, classes: [...canonical.values()] };
+    return { school: { id: school.id, name: school.name, year: `${start}-${start + 1}`, date: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}` }, students, classes: mergeClassNames([...canonical.values()], school) };
+  }
+  // Classes the admin created for a school are merged with the classes seen in saved assessments, the admin's spelling wins.
+  function mergeClassNames(seen, school) {
+    const accounts = window.ICanPortalAccounts;
+    const merged = new Map(seen.map((name) => [accounts.classKey(name), name]));
+    for (const item of school?.classes || []) merged.set(accounts.classKey(item.name), item.name);
+    return [...merged.values()];
   }
   D.portalCohort = portalCohort;
-  window.ICanPortalAccounts?.register({ classes: (schoolId) => (db().schools.some((s) => s.id === schoolId) ? (portalCohort(schoolId)?.classes || []) : null) });
+  // Teacher accounts and campaigns choose from the class list the admin created. A school without one falls back to the classes seen in saved assessments.
+  window.ICanPortalAccounts?.register({ classes: (schoolId) => {
+    const school = db().schools.find((s) => s.id === schoolId);
+    if (!school) return null;
+    if ((school.classes || []).length) return school.classes.map((item) => item.name);
+    return portalCohort(schoolId)?.classes || [];
+  } });
+  const gradeOfName = (name) => { const match = /^\s*(\d{1,2})/.exec(String(name)); return match ? Number(match[1]) : null; };
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const staffAccounts = () => db().users.filter((u) => u.role === 'staff' && u.active !== false).map((u) => ({ username: u.username, name: u.display_name || u.name || u.username }));
+  function assignee(username) {
+    const key = text(username);
+    if (!key) return null;
+    const user = staffAccounts().find((u) => u.username.toLowerCase() === key.toLowerCase());
+    if (!user) return fail(400, 'Không tìm thấy tài khoản nhân viên GE này, bạn hãy chọn lại trong danh sách.', 'unknown_staff');
+    return user;
+  }
+  // The class list of a school as staff see it, each class with its teacher name and the portal accounts that cover it.
+  function classSetup(schoolId) {
+    const accounts = window.ICanPortalAccounts;
+    const school = db().schools.find((s) => s.id === schoolId);
+    const people = accounts ? accounts.list(schoolId).filter((a) => a.active && a.role === 'teacher') : [];
+    const covers = (account, name) => account.classes.some((c) => accounts.classKey(c) === accounts.classKey(name)) || account.grades.includes(gradeOfName(name));
+    const classes = [...(school?.classes || [])].sort((a, b) => a.grade - b.grade || String(a.name).localeCompare(String(b.name), 'vi', { numeric: true }))
+      .map((item) => ({ id: item.id, grade: item.grade, name: item.name, teacher_name: item.teacher_name || '', accounts: people.filter((a) => covers(a, item.name)).map((a) => a.username) }));
+    return { classes, accounts: people };
+  }
+  function schoolsCsv() {
+    initCollections(); auth(false);
+    const all = rows();
+    const escape = (value) => '"' + String(value == null ? '' : value).replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
+    const origin = (globalThis.location && globalThis.location.origin) || '';
+    const head = ['School ID', 'Tên trường', 'Tỉnh/Thành phố', 'Nhân viên GE phụ trách', 'Mã đợt kiểm tra', 'Tên đợt', 'Từ ngày', 'Đến ngày', 'Khối', 'Lớp', 'Trạng thái đợt', 'Học sinh tham gia', 'Hoàn thành', 'Đang làm bài', 'Link báo cáo trường'];
+    const table = [head];
+    for (const school of db().schools) {
+      if (!school.report_token) school.report_token = D.uid('school-report');
+      const view = schoolView(school, all);
+      const link = `${origin}/#/school/${school.report_token}`;
+      const base = [school.id, school.name, view.province, school.ge_staff_name || ''];
+      const list = db().campaigns.filter((c) => c.school_id === school.id);
+      if (!list.length) table.push([...base, '', '', '', '', '', '', 'Chưa có đợt', 0, 0, 0, link]);
+      for (const c of list) {
+        const info = campaignView(c, all);
+        table.push([...base, c.join_code, c.name || '', c.start_date || c.test_date, c.end_date || c.test_date, (c.grades || []).join(', '), (c.classes || []).join(', '), c.status === 'open' ? 'Đang mở' : 'Đã đóng', info.students, info.completed, info.students - info.completed, link]);
+      }
+    }
+    D.save();
+    return '\uFEFF' + table.map((line) => line.map(escape).join(',')).join('\r\n') + '\r\n';
+  }
+  D.schoolsCsv = schoolsCsv;
   function portalSchool(schoolId) {
     if (schoolId === HY_SCHOOL_ID) return;
     getSchool(schoolId);
@@ -440,20 +496,50 @@
       const duplicate = db().schools.find((s) => norm(s.name) === norm(name) && (s.province_code === province.code || s.province === province.name) && norm(s.ward || s.ward_name) === norm(ward));
       if (duplicate) { try { return fail(409, 'Trường đã có trong hệ thống.', 'school_exists'); } catch (e) { e.data = { ...(e.data || {}), school_id: duplicate.id }; throw e; } }
       const school = { id: D.uid('sch'), name, ward, ward_name: ward, province_code: province.code, province: province.name, ownership: body.ownership || 'public', specialized: body.specialized === true, program: body.program || null, verified: body.verified !== false, created_at: stamp() };
-      db().schools.push(school); audit('school_create', school.id); D.save(); return D.ok({ school: schoolView(school, []) }, 201);
+      const staff = assignee(body.ge_staff); if (staff) { school.ge_staff_username = staff.username; school.ge_staff_name = staff.name; }
+      db().schools.push(school); audit('school_create', school.id, staff ? { ge_staff: staff.username } : undefined); D.save(); return D.ok({ school: schoolView(school, []) }, 201);
     }
     let parts = match(/^\/api\/staff\/schools\/([^/]+)\/report-link$/);
     if (parts && method === 'POST') { const school = getSchool(decodeURIComponent(parts[1])); school.report_token = D.uid('school-report'); audit('school_report_link', school.id); D.save(); return D.ok({ report_token: school.report_token }); }
+    if (route === '/api/staff/staff-accounts' && method === 'GET') return D.ok({ staff: staffAccounts() });
+    if (route === '/api/staff/school-setup' && method === 'GET') {
+      const schoolId = text(url.searchParams.get('school_id')); getSchool(schoolId);
+      return D.ok(classSetup(schoolId));
+    }
+    if (route === '/api/staff/schools-export.csv' && method === 'GET') return D.ok(schoolsCsv());
     if (route === '/api/staff/campaigns' && method === 'GET') {
       const schoolId = url.searchParams.get('school_id'), all = rows();
       return D.ok({ campaigns: db().campaigns.filter((c) => !schoolId || c.school_id === schoolId).map((c) => campaignView(c, all)) });
     }
     if (route === '/api/staff/campaigns' && method === 'POST') {
       const school = getSchool(body.school_id);
-      const grades = Array.isArray(body.grades) ? [...new Set(body.grades.map(Number))].sort((a, b) => a - b) : [];
-      if (!validDate(text(body.test_date)) || !grades.length || grades.some((g) => !Number.isInteger(g) || g < 3 || g > 11) || text(body.teacher).length > 160 || text(body.name).length > 160) return fail(400, 'Bạn hãy chọn ngày kiểm tra hợp lệ và ít nhất một khối lớp trong phạm vi từ lớp 3 đến lớp 11.', 'invalid_campaign');
-      const campaign = { id: D.uid('campaign'), school_id: school.id, school_name: school.name, name: text(body.name), test_date: text(body.test_date), teacher: text(body.teacher), ge_staff: me.name, grades, join_code: code6(), status: 'open', created_at: stamp() };
-      db().campaigns.push(campaign); audit('campaign_create', campaign.id, { school_id: school.id }); D.save(); return D.ok({ campaign: campaignView(campaign, []) }, 201);
+      const accounts = window.ICanPortalAccounts;
+      const start = text(body.start_date || body.test_date), end = text(body.end_date) || start;
+      if (!validDate(start) || !validDate(end)) return fail(400, 'Bạn hãy chọn ngày bắt đầu và ngày kết thúc hợp lệ cho đợt kiểm tra.', 'invalid_campaign');
+      if (end < start) return fail(400, 'Ngày kết thúc cần cùng ngày hoặc sau ngày bắt đầu của đợt kiểm tra.', 'invalid_date_range');
+      let teacher = text(body.teacher), teacherAccount = null;
+      let classes = [];
+      if (text(body.teacher_account)) {
+        teacherAccount = accounts.get(text(body.teacher_account));
+        if (!teacherAccount || teacherAccount.school_id !== school.id || teacherAccount.role !== 'teacher' || teacherAccount.active === false) return fail(400, 'Tài khoản giáo viên này không thuộc trường đã chọn, bạn hãy chọn lại.', 'unknown_teacher');
+        teacher = teacherAccount.name || teacherAccount.username;
+      }
+      const wanted = Array.isArray(body.classes) ? body.classes.filter((c) => text(c)) : [];
+      if (wanted.length) {
+        classes = accounts.resolveClasses(school.id, wanted);
+        if (teacherAccount) {
+          const known = (name) => (teacherAccount.classes || []).some((c) => accounts.classKey(c) === accounts.classKey(name)) || (teacherAccount.grades || []).includes(gradeOfName(name));
+          const outside = classes.filter((name) => !known(name));
+          if (outside.length) return fail(400, `Giáo viên ${teacher} chưa phụ trách lớp ${outside.join(', ')}, bạn hãy chọn lớp thuộc tài khoản này.`, 'class_not_assigned');
+        }
+      } else if (teacherAccount) {
+        classes = accounts.classes(school.id).filter((name) => (teacherAccount.classes || []).some((c) => accounts.classKey(c) === accounts.classKey(name)) || (teacherAccount.grades || []).includes(gradeOfName(name)));
+        if (!classes.length) return fail(400, 'Tài khoản giáo viên này chưa có lớp phụ trách, bạn hãy gắn lớp trước khi tạo đợt.', 'classes_required');
+      }
+      const grades = classes.length ? [...new Set(classes.map(gradeOfName))].sort((a, b) => a - b) : (Array.isArray(body.grades) ? [...new Set(body.grades.map(Number))].sort((a, b) => a - b) : []);
+      if (!grades.length || grades.some((g) => !Number.isInteger(g) || g < 3 || g > 11) || teacher.length > 160 || text(body.name).length > 160) return fail(400, 'Bạn hãy chọn ít nhất một lớp hoặc một khối trong phạm vi từ lớp 3 đến lớp 11.', 'invalid_campaign');
+      const campaign = { id: D.uid('campaign'), school_id: school.id, school_name: school.name, name: text(body.name), test_date: start, start_date: start, end_date: end, teacher, teacher_account: teacherAccount ? teacherAccount.username : null, classes, ge_staff: school.ge_staff_name || me.name, grades, join_code: code6(), status: 'open', created_at: stamp() };
+      db().campaigns.push(campaign); audit('campaign_create', campaign.id, { school_id: school.id, start, end, classes: classes.length }); D.save(); return D.ok({ campaign: campaignView(campaign, []) }, 201);
     }
     parts = match(/^\/api\/staff\/campaigns\/([^/]+)$/);
     if (parts && (method === 'GET' || method === 'PATCH')) {
@@ -533,6 +619,11 @@
     parts = match(/^\/api\/admin\/schools\/([^/]+)$/);
     if (parts && (method === 'PATCH' || method === 'DELETE')) {
       const id = decodeURIComponent(parts[1]), school = getSchool(id);
+      if (method === 'PATCH' && body.ge_staff !== undefined && body.name === undefined) {
+        const staff = assignee(body.ge_staff);
+        school.ge_staff_username = staff ? staff.username : null; school.ge_staff_name = staff ? staff.name : null;
+        audit('school_staff_assign', id, { ge_staff: staff ? staff.username : null }); D.save(); return D.ok({ school: schoolView(school, rows()) });
+      }
       if (method === 'PATCH') {
         const name = text(body.name);
         if (name.length < 2 || name.length > 160) return fail(400, 'Tên trường cần từ 2 đến 160 ký tự.', 'invalid_school_name');
@@ -548,6 +639,41 @@
       const deleted = deleteSessions((s) => (s.school_id || s.student?.school_id) === id || campaignIds.has(s.campaign_id || s.student?.campaign_id));
       db().campaigns = db().campaigns.filter((c) => c.school_id !== id); db().schools = db().schools.filter((s) => s.id !== id);
       audit('school_delete', id, { ...deleted, campaigns: campaignIds.size }); D.save(); return D.ok({ deleted: { ...deleted, campaigns: campaignIds.size, schools: 1 } });
+    }
+    if (route === '/api/admin/school-classes' && method === 'POST') {
+      const school = getSchool(text(body.school_id));
+      const accounts = window.ICanPortalAccounts;
+      const action = text(body.action) || 'add';
+      school.classes = Array.isArray(school.classes) ? school.classes : [];
+      const grade = Number(body.grade), name = text(body.name).replace(/\s+/g, '');
+      const duplicate = (id) => school.classes.some((c) => c.id !== id && accounts.classKey(c.name) === accounts.classKey(name));
+      if (action === 'remove') {
+        const item = school.classes.find((c) => c.id === text(body.class_id));
+        if (!item) return fail(404, 'Không tìm thấy lớp này trong trường.', 'class_not_found');
+        const used = db().campaigns.find((c) => c.school_id === school.id && (c.classes || []).some((n) => accounts.classKey(n) === accounts.classKey(item.name)));
+        if (used) return fail(409, `Lớp ${item.name} đang nằm trong đợt kiểm tra ${used.name || used.join_code}, bạn hãy xóa hoặc đổi đợt trước khi xóa lớp.`, 'class_in_use');
+        school.classes = school.classes.filter((c) => c.id !== item.id);
+        audit('school_class_remove', school.id, { name: item.name }); D.save(); return D.ok({ removed: item.name });
+      }
+      if (!Number.isInteger(grade) || grade < 3 || grade > 11) return fail(400, 'Khối lớp cần nằm trong phạm vi từ lớp 3 đến lớp 11.', 'invalid_grade');
+      if (!name || name.length > 20 || gradeOfName(name) !== grade) return fail(400, `Tên lớp cần bắt đầu bằng số khối, ví dụ ${grade}A1 cho khối ${grade}.`, 'invalid_class_name');
+      if (text(body.teacher_name).length > 120) return fail(400, 'Tên giáo viên phụ trách tối đa 120 ký tự.', 'invalid_teacher_name');
+      if (action === 'update') {
+        const item = school.classes.find((c) => c.id === text(body.class_id));
+        if (!item) return fail(404, 'Không tìm thấy lớp này trong trường.', 'class_not_found');
+        if (duplicate(item.id)) return fail(409, `Trường đã có lớp ${name}, bạn hãy chọn tên khác.`, 'class_exists');
+        Object.assign(item, { grade, name, teacher_name: text(body.teacher_name) });
+        audit('school_class_update', school.id, { name }); D.save(); return D.ok({ class: item });
+      }
+      if (duplicate(null)) return fail(409, `Trường đã có lớp ${name}, bạn hãy chọn tên khác.`, 'class_exists');
+      const item = { id: D.uid('class'), grade, name, teacher_name: text(body.teacher_name) };
+      school.classes.push(item); audit('school_class_add', school.id, { name }); D.save();
+      return D.ok({ class: item }, 201);
+    }
+    if (route === '/api/admin/portal-accounts' && method === 'GET' && url.searchParams.get('all')) {
+      const accounts = window.ICanPortalAccounts;
+      const name = (id) => (id === HY_SCHOOL_ID ? 'THPT Chuyên Hưng Yên (minh họa)' : db().schools.find((x) => x.id === id)?.name || id);
+      return D.ok({ accounts: accounts.listAll().map((a) => ({ ...a, school_name: name(a.school_id) })) });
     }
     if (route === '/api/admin/portal-accounts') {
       const accounts = window.ICanPortalAccounts;

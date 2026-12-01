@@ -89,16 +89,20 @@
   };
   D.save();
   if (!localStorage.getItem('ip_result')) localStorage.setItem('ip_result', 'demo-result');
+  // CSV links point at the demo API, so the click is answered in the browser with a generated file.
+  const exports = { '/api/staff/export.csv': ['csvExport', 'icanpath-bao-cao.csv'], '/api/staff/schools-export.csv': ['schoolsCsv', 'icanpath-danh-sach-truong.csv'] };
   document.addEventListener('click', event => {
-    const link = event.target.closest('a[href="/api/staff/export.csv"]');
-    if (!link) return;
+    const link = event.target.closest('a[href^="/api/staff/"][href$=".csv"]');
+    const target = link && exports[link.getAttribute('href')];
+    if (!target) return;
     event.preventDefault();
-    if (!D.csvExport) return;
-    const text = D.csvExport();
+    if (!D[target[0]]) return;
+    let text;
+    try { text = D[target[0]](); } catch (error) { const t = document.getElementById('toast'); if (t) { t.textContent = error.message; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3200); } return; }
     const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = 'icanpath-bao-cao.csv'; a.click();
+    a.href = url; a.download = target[1]; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 })();

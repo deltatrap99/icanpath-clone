@@ -44,6 +44,7 @@ function svg(tag, attrs, ...kids) {
 }
 function mount(...nodes) { $app.replaceChildren(...nodes.flat(Infinity).filter((n) => n != null && n !== false)); window.scrollTo(0, 0); }
 // Dates are stored as 2026-10-29 and shown as 29/10/2026. This is the date of the test round, not the day the student sat it.
+const periodLabel = (c) => { const start = c.start_date || c.test_date, end = c.end_date || start; return start === end ? vnDate(start) : `${vnDate(start)} đến ${vnDate(end)}`; };
 const vnDate = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || ''); };
 function toast(msg, ms = 3200) { const t = document.getElementById('toast'); t.textContent = copyText(msg); t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
 // In-page confirmation. The browser's confirm() and prompt() can be blocked or hidden, so they are never used.
@@ -243,8 +244,10 @@ async function joinPage(code) {
       body.push(h('div', { class: 'listen-row' }, fox('hello', 'peri-join-friend', { width: 90, height: 98, style: 'width:90px;flex:none' }),
         h('div', { class: 'bubble' }, `Chào mừng phụ huynh và học sinh đến với ICANPath tại ${info.school_name}. Vui lòng dành khoảng 2 phút để điền thông tin trước khi bắt đầu bài kiểm tra.`)),
         h('label', {}, 'Họ và tên học sinh'), h('input', { type: 'text', value: f.full_name, maxlength: 80, oninput: (e) => (f.full_name = e.target.value), autocomplete: 'off', placeholder: 'VD: Nguyễn Văn An' }),
-        h('label', {}, 'Lớp (khối)'), chips(info.grades.map((g) => [g, 'Lớp ' + g]), (g) => f.grade === g, (g) => { f.grade = g; render(); }),
-        h('label', {}, 'Tên lớp (VD: 6A2)'), h('input', { type: 'text', value: f.class_name, maxlength: 20, oninput: (e) => (f.class_name = e.target.value), placeholder: 'VD: 6A2' }),
+        ...(info.classes && info.classes.length
+          ? [h('label', {}, 'Lớp của học sinh'), chips(info.classes.map((n) => [n, n]), (n) => f.class_name === n, (n) => { f.class_name = n; f.grade = Number((/^\s*(\d{1,2})/.exec(n) || [])[1]) || f.grade; render(); })]
+          : [h('label', {}, 'Lớp (khối)'), chips(info.grades.map((g) => [g, 'Lớp ' + g]), (g) => f.grade === g, (g) => { f.grade = g; render(); }),
+            h('label', {}, 'Tên lớp (VD: 6A2)'), h('input', { type: 'text', value: f.class_name, maxlength: 20, oninput: (e) => (f.class_name = e.target.value), placeholder: 'VD: 6A2' })]),
         h('label', { for: 'join-email' }, 'Email liên hệ'), h('input', { type: 'text', id: 'join-email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'none', maxlength: 120, value: f.email, oninput: (e) => (f.email = e.target.value), placeholder: 'VD: phuhuynh@gmail.com' }),
         h('label', { for: 'join-phone' }, 'Số điện thoại phụ huynh'), h('input', { type: 'text', id: 'join-phone', inputmode: 'tel', autocomplete: 'tel', maxlength: 16, value: f.phone, oninput: (e) => (f.phone = e.target.value), placeholder: 'VD: 0912 345 678', 'aria-describedby': 'join-phone-help' }),
         h('p', { class: 'small muted', id: 'join-phone-help' }, 'Số điện thoại giúp hệ thống có thể đối chiếu chính xác khi trả kết quả cho đúng học sinh/ phụ huynh.'));
@@ -276,13 +279,13 @@ async function joinPage(code) {
         h('div', { class: 'steps', style: 'flex:1;margin:0', role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': 4, 'aria-valuenow': step + 1 },
           titles.map((t, i) => h('div', { class: 'step' + (i === step ? ' cur' : i < step ? ' done' : '') }, `${i + 1}. ${t}`)))),
       h('div', { class: 'lesson-body slide-in' },
-        h('div', { class: 'qmeta' }, `${info.school_name}, đợt kiểm tra ngày ${vnDate(info.test_date)}, bước ${step + 1}/4`),
+        h('div', { class: 'qmeta' }, `${info.school_name}, ${info.start_date && info.end_date && info.start_date !== info.end_date ? `đợt kiểm tra từ ngày ${vnDate(info.start_date)} đến ngày ${vnDate(info.end_date)}` : `đợt kiểm tra ngày ${vnDate(info.test_date)}`}, bước ${step + 1}/4`),
         h('h1', { class: 'instr' }, titles[step]), ...body),
       footBar(step > 0 ? h('button', { class: 'btn2', onclick: () => { step--; render(); } }, '← Quay lại') : null,
         step < 3 ? h('button', { class: 'btn-lg btn-block', onclick: next }, 'Tiếp tục') : h('button', { class: 'btn-lg btn-block', id: 'start-assessment', onclick: submit }, 'Bắt đầu đánh giá'))));
   };
   const next = () => {
-    if (step === 0) { if (f.full_name.trim().length < 2) return toast('Vui lòng nhập đầy đủ họ và tên học sinh để tiếp tục.'); if (!f.grade) return toast('Vui lòng chọn khối lớp của học sinh để tiếp tục.');
+    if (step === 0) { if (f.full_name.trim().length < 2) return toast('Vui lòng nhập đầy đủ họ và tên học sinh để tiếp tục.'); if (info.classes && info.classes.length && !f.class_name) return toast('Vui lòng chọn lớp của học sinh để tiếp tục.'); if (!f.grade) return toast('Vui lòng chọn khối lớp của học sinh để tiếp tục.');
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) return toast('Vui lòng nhập địa chỉ email hợp lệ, ví dụ phuhuynh@gmail.com.');
       if (!/^0(3|5|7|8|9)\d{8}$/.test(f.phone.replace(/[\s.\-()]/g, '').replace(/^\+?84/, '0'))) return toast('Vui lòng nhập số điện thoại di động của phụ huynh gồm 10 chữ số, bắt đầu bằng số 0.'); }
     if (step === 1) { if (!f.no_score && f.score !== '' && (Number(f.score) < 0 || Number(f.score) > 10)) return toast('Em hãy nhập điểm tiếng Anh trong khoảng từ 0 đến 10.'); if (!f.no_score && f.score === '') return toast('Em hãy nhập điểm tiếng Anh gần nhất hoặc chọn "Chưa có điểm" để tiếp tục.'); if (!f.hours_out) return toast('Em hãy chọn thời gian học thêm hoặc tự học tiếng Anh mỗi tuần.'); }
@@ -1121,6 +1124,53 @@ function staffLogin() {
     h('p', { class: 'small muted' }, 'Nhân viên và quản trị viên đăng nhập bằng tài khoản được cấp để truy cập các chức năng quản lý.'),
     h('p', {}, h('button', { type: 'submit', class: 'btn-lg btn-block' }, 'Đăng nhập'))));
 }
+// Class list of a school: grade, then the classes of that grade with the teacher in charge. Teacher accounts and campaigns pick from this list.
+function schoolClassesCard(schools) {
+  if (!schools.length) return null;
+  const state = { school_id: schools[0].id, grade: 6, name: '', teacher_name: '' };
+  const GRADES = [3, 4, 5, 6, 7, 8, 9, 10, 11];
+  let setup = { classes: [], accounts: [] };
+  const gradeBox = h('div'), listBox = h('div'), formBox = h('div');
+  const accountName = (username) => { const a = setup.accounts.find((x) => x.username === username); return a ? a.username : username; };
+  const refresh = async () => {
+    try { setup = (await api('/api/staff/school-setup?school_id=' + encodeURIComponent(state.school_id))).data; draw(); } catch (e) { toast(e.message); }
+  };
+  const mutate = async (body, okText) => {
+    try { await api('/api/admin/school-classes', { method: 'POST', body: { school_id: state.school_id, ...body } }); if (okText) toast(okText); document.dispatchEvent(new Event('ican-classes-changed')); await refresh(); return true; }
+    catch (e) { toast(e.message); return false; }
+  };
+  const editTeacher = async (item) => {
+    const value = await askDialog({ title: `Giáo viên phụ trách lớp ${item.name}`, message: 'Nhập tên giáo viên phụ trách lớp này, để trống nếu chưa có.', field: { label: 'Tên giáo viên phụ trách', value: item.teacher_name }, confirmLabel: 'Lưu' });
+    if (value == null) return;
+    mutate({ action: 'update', class_id: item.id, grade: item.grade, name: item.name, teacher_name: value }, 'Đã cập nhật giáo viên phụ trách lớp ' + item.name + '.');
+  };
+  const removeClass = async (item) => {
+    if (!(await askDialog({ title: 'Xóa lớp', message: `Lớp ${item.name} sẽ được xóa khỏi danh sách lớp của trường.`, confirmLabel: 'Xóa lớp', danger: true }))) return;
+    mutate({ action: 'remove', class_id: item.id }, 'Đã xóa lớp ' + item.name + '.');
+  };
+  const addClass = async () => {
+    const ok = await mutate({ action: 'add', grade: state.grade, name: state.name, teacher_name: state.teacher_name }, `Đã thêm lớp ${state.name.trim()} vào khối ${state.grade}.`);
+    if (ok) { state.name = ''; state.teacher_name = ''; draw(); }
+  };
+  const draw = () => {
+    const count = (g) => setup.classes.filter((c) => c.grade === g).length;
+    gradeBox.replaceChildren(chips(GRADES.map((g) => [g, `Khối ${g}${count(g) ? ` (${count(g)})` : ''}`]), (g) => state.grade === g, (g) => { state.grade = g; draw(); }));
+    const here = setup.classes.filter((c) => c.grade === state.grade);
+    listBox.replaceChildren(here.length ? tbl(['Lớp', 'Giáo viên phụ trách', 'Tài khoản cổng', ''], here.map((c) => [h('b', {}, c.name), c.teacher_name || 'Chưa có', c.accounts.length ? c.accounts.map(accountName).join(', ') : 'Chưa gắn',
+      h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { type: 'button', class: 'btn-ghost small', onclick: () => editTeacher(c) }, 'Sửa giáo viên'), h('button', { type: 'button', class: 'btn-bad small', onclick: () => removeClass(c) }, 'Xóa'))]))
+      : h('p', { class: 'small muted' }, `Khối ${state.grade} chưa có lớp nào, bạn hãy thêm lớp bằng biểu mẫu bên dưới.`));
+    formBox.replaceChildren(h('div', { class: 'grid g2' },
+      h('div', {}, h('label', { for: 'class-name' }, `Tên lớp của khối ${state.grade}`), h('input', { type: 'text', id: 'class-name', maxlength: 20, autocomplete: 'off', value: state.name, placeholder: `Ví dụ: ${state.grade}A1`, oninput: (e) => (state.name = e.target.value) })),
+      h('div', {}, h('label', { for: 'class-teacher' }, 'Giáo viên phụ trách (không bắt buộc)'), h('input', { type: 'text', id: 'class-teacher', maxlength: 120, autocomplete: 'off', value: state.teacher_name, placeholder: 'Ví dụ: Cô Nguyễn Thị Lan', oninput: (e) => (state.teacher_name = e.target.value) }))),
+      h('p', { style: 'margin-top:12px' }, h('button', { type: 'button', id: 'class-add', onclick: addClass }, `＋ Thêm lớp vào khối ${state.grade}`)));
+  };
+  const school = h('select', { id: 'class-school', onchange: (e) => { state.school_id = e.target.value; refresh(); } }, schools.map((x) => h('option', { value: x.id }, x.name)));
+  refresh();
+  return h('details', { class: 'card', id: 'school-classes' }, h('summary', {}, h('b', {}, 'Danh sách lớp của trường')),
+    h('p', { class: 'small muted' }, 'Tạo khối, rồi tạo các lớp trong khối kèm tên giáo viên phụ trách. Tài khoản giáo viên và đợt kiểm tra sẽ chọn lớp từ danh sách này.'),
+    h('div', { style: 'max-width:420px' }, h('label', { for: school.id }, 'Trường'), school),
+    h('label', {}, 'Khối'), gradeBox, listBox, formBox);
+}
 // Portal accounts for schools and teachers. A password is shown once, right after it is created or reset.
 function portalAccountsCard(schools) {
   const demoSchool = { id: 'HY-SCHOOL-DEMO', name: 'THPT Chuyên Hưng Yên (minh họa)' };
@@ -1142,7 +1192,7 @@ function portalAccountsCard(schools) {
   const drawClasses = () => {
     classBox.replaceChildren(...(loaded.classes.length ? loaded.classes.map((name) => h('label', { class: 'check-inline portal-class-choice' },
       h('input', { type: 'checkbox', checked: state.classes.has(name), onchange: (e) => { if (e.target.checked) state.classes.add(name); else state.classes.delete(name); } }), name))
-      : [h('span', { class: 'small muted' }, 'Trường này chưa có lớp nào từ học sinh đã làm bài, bạn có thể chọn khối để cấp quyền theo khối.')]));
+      : [h('span', { class: 'small muted' }, 'Trường này chưa có danh sách lớp, bạn hãy tạo lớp ở thẻ "Danh sách lớp của trường" trước khi cấp tài khoản giáo viên.')]));
     const grades = [...new Set(loaded.classes.map((name) => Number(name.slice(0, 2).replace(/\D/g, ''))).filter(Boolean))].sort((a, b) => a - b);
     gradeSelect.replaceChildren(h('option', { value: '' }, 'Không cấp theo khối'), ...grades.map((g) => h('option', { value: g }, 'Khối ' + g)));
     gradeSelect.value = state.grade;
@@ -1168,14 +1218,31 @@ function portalAccountsCard(schools) {
     try {
       const r = (await api('/api/admin/portal-accounts', { method: 'POST', body })).data;
       if (r.password) showPassword(r.username, r.password, action === 'create' ? 'Đã cấp' : 'Đã đặt lại mật khẩu cho'); else { notice.replaceChildren(); toast(action === 'revoke' ? 'Tài khoản đã được thu hồi.' : 'Danh sách lớp phụ trách đã được cập nhật.'); }
-      const keep = state.school_id; loaded = (await api('/api/admin/portal-accounts?school_id=' + encodeURIComponent(keep))).data; drawAccounts();
+      const keep = state.school_id; loaded = (await api('/api/admin/portal-accounts?school_id=' + encodeURIComponent(keep))).data; drawAccounts(); loadAll();
     } catch (e) { toast(e.message); }
   };
   const school = h('select', { id: 'portal-school', onchange: (e) => { state.school_id = e.target.value; load(); } }, options.map((o) => h('option', { value: o.id }, o.name)));
   const action = h('select', { id: 'portal-action', onchange: (e) => { state.action = e.target.value; } },
     h('option', { value: 'create' }, 'Cấp tài khoản mới'), h('option', { value: 'update' }, 'Cập nhật lớp phụ trách'), h('option', { value: 'reset' }, 'Đặt lại mật khẩu'), h('option', { value: 'revoke' }, 'Thu hồi tài khoản'));
   const role = h('select', { id: 'portal-role', onchange: (e) => { state.role = e.target.value; } }, h('option', { value: 'teacher' }, 'Giáo viên'), h('option', { value: 'school' }, 'Nhà trường'));
-  load();
+  const allBox = h('div');
+  const filters = { q: '', status: 'all' };
+  let everyone = [];
+  const drawAll = () => {
+    const q = filters.q.trim().toLowerCase();
+    const list = everyone.filter((a) => (filters.status === 'all' || (filters.status === 'active') === a.active) && (!q || [a.school_name, a.username, a.name, ...a.classes].join(' ').toLowerCase().includes(q)));
+    allBox.replaceChildren(list.length ? tbl(['Trường', 'Tên đăng nhập', 'Phạm vi', 'Lớp phụ trách', 'Trạng thái', 'Cấp lúc', ''], list.map((a) => [a.school_name, h('code', {}, a.username), a.role === 'school' ? 'Nhà trường' : 'Giáo viên', a.role === 'school' ? 'Toàn trường' : a.classes.join(', ') || 'Chưa có lớp',
+      h('span', { class: 'badge ' + (a.active ? 'ok' : 'gray') }, a.active ? 'Đang dùng' : 'Đã thu hồi'), a.created_at ? new Date(a.created_at).toLocaleDateString('vi-VN') : 'Tài khoản mẫu',
+      a.active ? h('button', { type: 'button', class: 'btn-ghost small', onclick: () => resetFor(a) }, 'Đặt lại mật khẩu') : ''])) : h('p', { class: 'small muted' }, 'Chưa có tài khoản nào khớp với bộ lọc này.'));
+  };
+  const loadAll = async () => { try { everyone = (await api('/api/admin/portal-accounts?all=1')).data.accounts; drawAll(); } catch (e) { toast(e.message); } };
+  const resetFor = async (a) => {
+    if (!(await askDialog({ title: 'Đặt lại mật khẩu', message: `Hệ thống sẽ tạo mật khẩu mới cho ${a.username}, mật khẩu cũ sẽ không còn dùng được.`, confirmLabel: 'Đặt lại' }))) return;
+    try { const r = (await api('/api/admin/portal-accounts', { method: 'POST', body: { action: 'reset', school_id: a.school_id, username: a.username } })).data; showPassword(r.username, r.password, 'Đã đặt lại mật khẩu cho'); notice.scrollIntoView({ block: 'center' }); await loadAll(); } catch (e) { toast(e.message); }
+  };
+  const onClasses = () => { load(); };
+  document.addEventListener('ican-classes-changed', onClasses); cleanup.push(() => document.removeEventListener('ican-classes-changed', onClasses));
+  load(); loadAll();
   return h('details', { class: 'card', id: 'portal-accounts' }, h('summary', {}, h('b', {}, 'Cấp và quản lý tài khoản cổng trường')),
     h('p', { class: 'small muted' }, 'Chọn đúng trường và lớp trước khi cấp tài khoản. Một giáo viên có thể phụ trách nhiều lớp, hoặc cả một khối. Mật khẩu chỉ hiển thị một lần khi cấp hoặc đặt lại, hãy chuyển qua kênh riêng.'),
     notice,
@@ -1187,11 +1254,21 @@ function portalAccountsCard(schools) {
     h('div', { style: 'margin-top:12px' }, h('label', {}, 'Lớp phụ trách (chọn nhiều lớp)'), classBox),
     h('div', { style: 'margin-top:12px;max-width:320px' }, h('label', { for: gradeSelect.id }, 'Hoặc cấp theo khối (không bắt buộc)'), gradeSelect),
     h('p', { style: 'margin-top:16px' }, h('button', { type: 'button', onclick: () => submit() }, 'Thực hiện')),
-    h('h3', {}, 'Tài khoản đang hoạt động của trường'), listBox);
+    h('h3', {}, 'Tài khoản đang hoạt động của trường'), listBox,
+    h('h3', { id: 'portal-all-title' }, 'Tất cả tài khoản đã cấp'),
+    h('p', { class: 'small muted' }, 'Danh sách này lưu mọi tài khoản nhà trường và giáo viên đã tạo, kể cả tài khoản đã thu hồi, để tra cứu khi cần. Mật khẩu không được lưu dưới dạng đọc được, nếu người dùng quên thì bấm Đặt lại mật khẩu để cấp mật khẩu mới.'),
+    h('div', { class: 'grid g2' },
+      h('div', {}, h('label', { for: 'portal-search' }, 'Tìm theo trường, tên đăng nhập hoặc lớp'), h('input', { type: 'text', id: 'portal-search', autocomplete: 'off', oninput: (e) => { filters.q = e.target.value; drawAll(); } })),
+      h('div', {}, h('label', { for: 'portal-status' }, 'Trạng thái'), h('select', { id: 'portal-status', onchange: (e) => { filters.status = e.target.value; drawAll(); } }, h('option', { value: 'all' }, 'Tất cả'), h('option', { value: 'active' }, 'Đang dùng'), h('option', { value: 'revoked' }, 'Đã thu hồi')))),
+    allBox);
 }
 async function staffSchools(body, me) {
-  const [{ data: pv }, { data: sc }] = await Promise.all([api('/api/catalog/provinces'), api('/api/staff/schools')]);
-  const f = { province_code: '', ward_name: '', name: '', ownership: 'public', specialized: false, program: '', verified: true };
+  const [{ data: pv }, { data: sc }, { data: st }] = await Promise.all([api('/api/catalog/provinces'), api('/api/staff/schools'), api('/api/staff/staff-accounts')]);
+  const f = { province_code: '', ward_name: '', name: '', ownership: 'public', specialized: false, program: '', verified: true, ge_staff: '' };
+  const staffOptions = (current) => [h('option', { value: '' }, 'Chưa gắn nhân viên GE'), ...st.staff.map((u) => h('option', { value: u.username, selected: u.username === current }, `${u.name} (${u.username})`))];
+  const assignStaff = async (school, username) => {
+    try { await api('/api/admin/schools/' + school.id, { method: 'PATCH', body: { ge_staff: username } }); toast(username ? 'Đã gắn trường với tài khoản nhân viên GE.' : 'Đã bỏ gắn nhân viên GE khỏi trường.'); } catch (e) { toast(e.message); staffPage('schools'); }
+  };
   const wardList = h('datalist', { id: 'wards' });
   const prov = h('select', { onchange: async (e) => { f.province_code = e.target.value; const w = (await api('/api/catalog/wards?province=' + encodeURIComponent(f.province_code))).data.wards; wardList.replaceChildren(...w.map((x) => h('option', { value: x.name }))); } },
     h('option', { value: '' }, 'Chọn tỉnh hoặc thành phố'), pv.provinces.map((p) => h('option', { value: p.code }, p.name)));
@@ -1226,13 +1303,16 @@ async function staffSchools(body, me) {
         h('div', {}, h('label', {}, 'Tên trường'), h('input', { type: 'text', oninput: (e) => (f.name = e.target.value) })),
         h('div', {}, h('label', {}, 'Loại hình'), chips([['public', 'Công lập'], ['private', 'Tư thục']], (k) => f.ownership === k, (k) => (f.ownership = k)),
           h('label', { class: 'check-inline', style: 'margin-top:8px' }, h('input', { type: 'checkbox', onchange: (e) => (f.specialized = e.target.checked) }), 'Trường chuyên')),
-        h('div', {}, h('label', {}, 'Chương trình tiếng Anh (nếu biết)'), chips(PROGRAMS, (k) => f.program === k, (k) => (f.program = f.program === k ? '' : k)))),
+        h('div', {}, h('label', {}, 'Chương trình tiếng Anh (nếu biết)'), chips(PROGRAMS, (k) => f.program === k, (k) => (f.program = f.program === k ? '' : k))),
+        h('div', {}, h('label', { for: 'school-ge-staff' }, 'Nhân viên GE phụ trách (không bắt buộc)'), h('select', { id: 'school-ge-staff', onchange: (e) => (f.ge_staff = e.target.value) }, staffOptions('')))),
       h('p', { style: 'margin-top:16px' }, h('button', { onclick: create }, '＋ Tạo trường'))),
+    isAdmin ? schoolClassesCard(sc.schools) : null,
     isAdmin ? portalAccountsCard(sc.schools) : null,
-    h('div', { class: 'card' }, h('h2', {}, `Danh sách trường (${sc.schools.length})`),
-      sc.schools.length ? tbl(['School ID', 'Trường', 'Địa bàn', 'Loại hình', 'Đợt / HS', ''],
+    h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('h2', { style: 'margin:0' }, `Danh sách trường (${sc.schools.length})`), h('a', { class: 'btn btn2 small', id: 'schools-export', href: '/api/staff/schools-export.csv' }, 'Tải danh sách trường (CSV)')),
+      sc.schools.length ? tbl(['School ID', 'Trường', 'Địa bàn', 'Loại hình', 'Nhân viên GE', 'Đợt / HS', ''],
         sc.schools.map((s) => [h('code', {}, s.id), h('b', {}, s.name), h('span', { class: 'small' }, `${s.ward || ''}, ${s.province}`),
           h('span', { class: 'small' }, `${s.ownership === 'public' ? 'Công lập' : 'Tư thục'}${s.specialized ? ', chuyên' : ''}${s.program ? ', ' + ((PROGRAMS.find((p) => p[0] === s.program) || [])[1] || '') : ''}`),
+          isAdmin ? h('select', { class: 'school-staff-select', 'aria-label': 'Nhân viên GE phụ trách ' + s.name, onchange: (e) => assignStaff(s, e.target.value) }, staffOptions(s.ge_staff_username)) : (s.ge_staff_name || 'Chưa gắn'),
           `${s.campaigns} / ${s.students}`,
           h('div', { class: 'row', style: 'justify-content:flex-end' }, h('a', { class: 'btn btn2 small', href: `#/staff/campaigns?school=${s.id}` }, 'Đợt KT'), h('button', { class: 'btn-ghost small', onclick: () => reportLink(s.id) }, 'Link báo cáo'),
             isAdmin ? h('button', { class: 'btn-ghost small', onclick: () => rename(s) }, 'Đổi tên') : null, isAdmin ? h('button', { class: 'btn-bad small', onclick: () => remove(s) }, 'Xóa') : null)])) : emptyState('Danh sách hiện chưa có trường học nào, bạn có thể thêm thông tin trường bằng biểu mẫu phía trên.')));
@@ -1240,22 +1320,51 @@ async function staffSchools(body, me) {
 async function staffCampaigns(body) {
   const sid = new URLSearchParams(location.hash.split('?')[1] || '').get('school');
   const [{ data: cs }, { data: sc }] = await Promise.all([api('/api/staff/campaigns' + (sid ? '?school_id=' + encodeURIComponent(sid) : '')), api('/api/staff/schools')]);
-  const f = { school_id: sid || '', test_date: new Date().toISOString().slice(0, 10), grades: [], teacher: '', name: '' };
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const f = { school_id: sid || '', start_date: todayIso, end_date: todayIso, grades: [], classes: new Set(), teacher_account: '', teacher: '', name: '' };
+  let setup = { classes: [], accounts: [] };
+  const classBox = h('div'), teacherBox = h('div');
   const create = async () => {
-    try { const r = (await api('/api/staff/campaigns', { method: 'POST', body: f })).data.campaign; toast('Đã tạo đợt, mã tham gia ' + r.join_code); location.hash = '#/staff/campaigns/' + r.id; } catch (e) { toast(e.message); }
+    try { const r = (await api('/api/staff/campaigns', { method: 'POST', body: { ...f, classes: [...f.classes] } })).data.campaign; toast('Đã tạo đợt, mã tham gia ' + r.join_code); location.hash = '#/staff/campaigns/' + r.id; } catch (e) { toast(e.message); }
+  };
+  const drawTeacher = () => {
+    const select = h('select', { id: 'campaign-teacher', onchange: (e) => {
+      f.teacher_account = e.target.value;
+      const account = setup.accounts.find((a) => a.username === f.teacher_account);
+      f.classes = new Set(account ? account.classes : []);
+      drawTeacher(); drawClasses();
+    } }, h('option', { value: '' }, 'Không gắn tài khoản giáo viên'), ...setup.accounts.map((a) => h('option', { value: a.username, selected: a.username === f.teacher_account }, `${a.name} (${a.username})${a.classes.length ? ', lớp ' + a.classes.join(', ') : ''}`)));
+    teacherBox.replaceChildren(...[h('label', { for: 'campaign-teacher' }, 'Gắn với tài khoản giáo viên'), select,
+      ...(f.teacher_account ? [] : [h('label', { for: 'campaign-teacher-name' }, 'Tên giáo viên phụ trách (nếu không gắn tài khoản)'), h('input', { type: 'text', id: 'campaign-teacher-name', maxlength: 160, value: f.teacher, oninput: (e) => (f.teacher = e.target.value) })])]);
+  };
+  const drawClasses = () => {
+    if (!f.school_id) return classBox.replaceChildren(h('p', { class: 'small muted' }, 'Bạn hãy chọn trường để chọn lớp tham gia đợt kiểm tra.'));
+    if (!setup.classes.length) return classBox.replaceChildren(h('label', {}, 'Khối lớp triển khai'), h('p', { class: 'small muted' }, 'Trường này chưa có danh sách lớp, bạn có thể chọn theo khối hoặc tạo lớp ở trang Trường để chọn từng lớp.'),
+      chips([3, 4, 5, 6, 7, 8, 9, 10, 11].map((g) => [g, 'Lớp ' + g]), (g) => f.grades.includes(g), (g) => (f.grades = f.grades.includes(g) ? f.grades.filter((x) => x !== g) : [...f.grades, g].sort((a, b) => a - b))));
+    const grades = [...new Set(setup.classes.map((c) => c.grade))];
+    classBox.replaceChildren(h('label', {}, 'Lớp tham gia đợt kiểm tra'),
+      ...grades.map((g) => h('div', { class: 'campaign-grade' }, h('b', { class: 'small' }, `Khối ${g}`),
+        chips(setup.classes.filter((c) => c.grade === g).map((c) => [c.name, c.name]), (n) => f.classes.has(n), (n) => { if (f.classes.has(n)) f.classes.delete(n); else f.classes.add(n); }))));
+  };
+  const loadSchool = async () => {
+    f.teacher_account = ''; f.teacher = ''; f.classes = new Set(); f.grades = [];
+    setup = f.school_id ? (await api('/api/staff/school-setup?school_id=' + encodeURIComponent(f.school_id))).data : { classes: [], accounts: [] };
+    drawTeacher(); drawClasses();
   };
   body.replaceChildren(
     h('div', { class: 'card' }, h('h2', {}, '➕ Tạo đợt kiểm tra'),
       h('div', { class: 'grid g2' },
-        h('div', {}, h('label', {}, 'Trường'), h('select', { onchange: (e) => (f.school_id = e.target.value) }, h('option', { value: '' }, 'Chọn trường học'), sc.schools.map((s) => h('option', { value: s.id, selected: s.id === sid }, `${s.name} (${s.id})`)))),
-        h('div', {}, h('label', {}, 'Ngày kiểm tra'), h('input', { type: 'date', value: f.test_date, oninput: (e) => (f.test_date = e.target.value) })),
-        h('div', {}, h('label', {}, 'Giáo viên phụ trách'), h('input', { type: 'text', oninput: (e) => (f.teacher = e.target.value) })),
-        h('div', {}, h('label', {}, 'Tên đợt (tùy chọn)'), h('input', { type: 'text', oninput: (e) => (f.name = e.target.value) }))),
-      h('label', {}, 'Khối lớp triển khai'), chips([3, 4, 5, 6, 7, 8, 9, 10, 11].map((g) => [g, 'Lớp ' + g]), (g) => f.grades.includes(g), (g) => (f.grades = f.grades.includes(g) ? f.grades.filter((x) => x !== g) : [...f.grades, g])),
-      h('p', { style: 'margin-top:16px' }, h('button', { onclick: create }, '＋ Tạo đợt kiểm tra'))),
+        h('div', {}, h('label', { for: 'campaign-school' }, 'Trường'), h('select', { id: 'campaign-school', onchange: async (e) => { f.school_id = e.target.value; try { await loadSchool(); } catch (err) { toast(err.message); } } }, h('option', { value: '' }, 'Chọn trường học'), sc.schools.map((s) => h('option', { value: s.id, selected: s.id === f.school_id }, s.name)))),
+        h('div', {}, h('label', { for: 'campaign-name' }, 'Tên đợt (tùy chọn)'), h('input', { type: 'text', id: 'campaign-name', oninput: (e) => (f.name = e.target.value) })),
+        h('div', {}, h('label', { for: 'campaign-start' }, 'Từ ngày'), h('input', { type: 'date', id: 'campaign-start', value: f.start_date, oninput: (e) => { f.start_date = e.target.value; if (f.end_date < f.start_date) { f.end_date = f.start_date; document.getElementById('campaign-end').value = f.end_date; } } })),
+        h('div', {}, h('label', { for: 'campaign-end' }, 'Đến ngày'), h('input', { type: 'date', id: 'campaign-end', value: f.end_date, oninput: (e) => (f.end_date = e.target.value) }))),
+      h('div', { style: 'margin-top:12px' }, teacherBox), h('div', { style: 'margin-top:12px' }, classBox),
+      h('p', { class: 'small muted' }, 'Học sinh chỉ vào được đợt trong khoảng từ ngày đến ngày đã chọn, và chỉ chọn được các lớp thuộc đợt này.'),
+      h('p', { style: 'margin-top:16px' }, h('button', { id: 'campaign-create', onclick: create }, '＋ Tạo đợt kiểm tra'))),
     h('div', { class: 'card' }, h('h2', {}, 'Các đợt kiểm tra'),
-      cs.campaigns.length ? tbl(['Ngày', 'Trường', 'Khối', 'Mã tham gia', 'HS / hoàn thành', 'Trạng thái'],
-        cs.campaigns.map((c) => [h('a', { href: '#/staff/campaigns/' + c.id }, c.test_date), c.school_name, c.grades.join(', '), h('code', { style: 'font-size:17px' }, c.join_code), `${c.students} / ${c.completed}`, h('span', { class: 'badge ' + (c.status === 'open' ? 'ok' : 'gray') }, c.status === 'open' ? 'Đang mở' : 'Đã đóng')])) : emptyState('Danh sách hiện chưa có đợt kiểm tra nào, bạn có thể tạo đợt mới bằng biểu mẫu phía trên.')));
+      cs.campaigns.length ? tbl(['Thời gian', 'Trường', 'Khối / lớp', 'Giáo viên', 'Mã tham gia', 'HS / hoàn thành', 'Trạng thái'],
+        cs.campaigns.map((c) => [h('a', { href: '#/staff/campaigns/' + c.id }, periodLabel(c)), c.school_name, (c.classes || []).length ? `Khối ${c.grades.join(', ')}: ${c.classes.join(', ')}` : c.grades.join(', '), c.teacher || 'Chưa gắn', h('code', { style: 'font-size:17px' }, c.join_code), `${c.students} / ${c.completed}`, h('span', { class: 'badge ' + (c.status === 'open' ? 'ok' : 'gray') }, c.status === 'open' ? 'Đang mở' : 'Đã đóng')])) : emptyState('Danh sách hiện chưa có đợt kiểm tra nào, bạn có thể tạo đợt mới bằng biểu mẫu phía trên.')));
+  try { await loadSchool(); } catch (e) { toast(e.message); }
 }
 async function staffCampaign(body, id, me) {
   const { data } = await api('/api/staff/campaigns/' + encodeURIComponent(id));
@@ -1274,7 +1383,7 @@ async function staffCampaign(body, id, me) {
     try { await api('/api/admin/campaigns/' + c.id, { method: 'DELETE', body: { confirm: v.trim() } }); toast('Đợt kiểm tra cùng dữ liệu liên quan đã được xóa khỏi hệ thống.'); location.hash = '#/staff/campaigns'; } catch (e) { toast(e.message); }
   };
   body.replaceChildren(
-    h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('div', {}, h('h2', { style: 'margin:0' }, `${c.school_name}, ${c.test_date}`), h('div', { class: 'muted small' }, `Khối ${c.grades.join(', ')}, GV: ${c.teacher || 'Chưa có dữ liệu'}, NV GE: ${c.ge_staff || 'Chưa có dữ liệu'}, ${c.id}`)),
+    h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('div', {}, h('h2', { style: 'margin:0' }, `${c.school_name}, ${periodLabel(c)}`), h('div', { class: 'muted small' }, `Khối ${c.grades.join(', ')}${(c.classes || []).length ? ', lớp ' + c.classes.join(', ') : ''}, GV: ${c.teacher || 'Chưa có dữ liệu'}, NV GE: ${c.ge_staff || 'Chưa có dữ liệu'}, ${c.id}`)),
       h('div', { class: 'row' }, h('button', { class: c.status === 'open' ? 'btn-bad' : 'btn-ok', onclick: toggle }, c.status === 'open' ? 'Đóng đợt' : 'Mở lại'), me.role === 'admin' ? h('button', { class: 'btn-ghost', onclick: remove }, '🗑 Xóa đợt') : null)),
       h('div', { class: 'row', style: 'margin-top:14px;gap:20px' }, qrNode(joinLink), h('div', { style: 'min-width:0' }, h('div', { class: 'qmeta' }, 'Mã tham gia'), h('div', { class: 'big-level', style: 'letter-spacing:6px' }, c.join_code), h('div', { class: 'small break' }, joinLink)))),
     h('div', { class: 'card' }, h('h2', {}, `Học sinh (${data.students.length})`),

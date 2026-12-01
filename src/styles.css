@@ -406,3 +406,9 @@ body .detail-dialog button.detail-option{border-radius:14px;padding:14px;backgro
 body .detail-dialog button.detail-option:hover,body .detail-dialog button.detail-option:focus-visible{border-color:var(--blue);background:var(--blue-l)}
 .detail-dialog #detail-code::placeholder{letter-spacing:normal;font-size:16px;font-weight:600}
 .role-switch-text{font-size:19px;font-weight:700;color:var(--ink-strong);margin:12px 0 4px}
+
+/* Admin: school classes, campaign classes and GE staff assignment. */
+.school-staff-select{min-height:40px;padding:6px 10px;font-size:14px;min-width:160px}
+.campaign-grade{margin:8px 0}
+.campaign-grade .chips{margin-top:4px}
+.badge.gray{background:var(--polar);color:var(--muted);border-color:var(--line)}
