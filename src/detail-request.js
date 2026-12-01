@@ -113,7 +113,7 @@
     function render(focusField) {
       clearInterval(ticker);
       const views = { invite, choose, phone: phoneStep, otp: otpStep, teacher: teacherStep, teacherDone };
-      panel.replaceChildren(...(views[state.step] || invite)());
+      panel.replaceChildren(...(views[state.step] || invite)().filter(Boolean));
       const first = panel.querySelector('#detail-yes, #detail-pick-phone, #detail-phone, #detail-code, #detail-teacher-send, #detail-close');
       const field = focusField ? panel.querySelector('#detail-phone, #detail-code') : null;
       (field || first)?.focus();
@@ -138,13 +138,13 @@
     const draw = () => {
       const entry = existing(token);
       const asked = entry?.method === 'teacher';
-      box.replaceChildren(
+      box.replaceChildren(...[
         h('h2', {}, 'Báo cáo đầy đủ'),
         h('p', {}, 'Em đang xem phần tóm tắt trình độ. Báo cáo đầy đủ có điểm từng kỹ năng, nhận xét và lộ trình luyện tập, em hãy xác thực số điện thoại hoặc nhờ giáo viên gửi lại.'),
         asked ? h('p', { class: 'card tint-green detail-status', id: 'detail-status' }, 'Em đã nhờ giáo viên gửi báo cáo, thầy cô sẽ gửi lại cho em sau.') : null,
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'btn', id: 'detail-open-phone', onclick: () => open({ ...ctx, start: 'phone', onChange: draw }) }, 'Nhận mã xác thực qua SMS hoặc ZNS'),
-          asked ? null : h('button', { type: 'button', class: 'btn2', id: 'detail-open-teacher', onclick: () => open({ ...ctx, start: 'teacher', onChange: draw }) }, 'Nhận qua giáo viên')));
+          asked ? null : h('button', { type: 'button', class: 'btn2', id: 'detail-open-teacher', onclick: () => open({ ...ctx, start: 'teacher', onChange: draw }) }, 'Nhận qua giáo viên'))].filter(Boolean));
     };
     draw();
     return box;
