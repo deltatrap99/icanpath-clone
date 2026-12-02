@@ -365,6 +365,57 @@
       .map((item) => ({ id: item.id, grade: item.grade, name: item.name, teacher_name: item.teacher_name || '', accounts: people.filter((a) => covers(a, item.name)).map((a) => a.username) }));
     return { classes, accounts: people };
   }
+  // Plans a bulk import of classes and teacher accounts without touching any data, so the same checks serve the preview and the real run.
+  function planImport(school, rowsIn) {
+    const accounts = window.ICanPortalAccounts;
+    const errors = [], classes = [], seen = new Map(), teachers = new Map();
+    const existingKey = new Map((school.classes || []).map((item) => [accounts.classKey(item.name), item]));
+    rowsIn.forEach((row, index) => {
+      const line = Number(row.line) || index + 2;
+      const grade = Number((/\d+/.exec(String(row.grade ?? '')) || [])[0]);
+      const name = text(row.name).replace(/\s+/g, '');
+      const username = text(row.username).toLowerCase();
+      const teacherName = text(row.teacher_name);
+      const problem = (message) => errors.push({ line, message });
+      if (!Number.isInteger(grade) || !name) return problem('Thiếu khối hoặc tên lớp, mỗi dòng cần có cả hai cột này.');
+      if (grade < 3 || grade > 11) return problem(`Khối ${grade} chưa hợp lệ, khối lớp cần nằm trong phạm vi từ lớp 3 đến lớp 11.`);
+      if (name.length > 20 || gradeOfName(name) !== grade) return problem(`Tên lớp ${name} cần bắt đầu bằng số khối ${grade}, ví dụ ${grade}A1.`);
+      if (teacherName.length > 120) return problem('Tên giáo viên phụ trách tối đa 120 ký tự.');
+      if (username && !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(username)) return problem(`Tên đăng nhập ${username} cần có từ 3 đến 64 ký tự, gồm chữ thường, số, dấu chấm, gạch dưới hoặc gạch ngang.`);
+      const key = accounts.classKey(name);
+      if (seen.has(key)) return problem(`Lớp ${name} đã xuất hiện ở dòng ${seen.get(key)}, mỗi lớp chỉ khai báo một lần.`);
+      seen.set(key, line);
+      const current = existingKey.get(key);
+      classes.push({ line, grade, name: current ? current.name : name, teacher_name: teacherName, username, action: current ? 'update' : 'create' });
+      if (username) {
+        if (!teachers.has(username)) teachers.set(username, { username, name: teacherName, classes: [], line });
+        const entry = teachers.get(username);
+        if (!entry.name && teacherName) entry.name = teacherName;
+        entry.classes.push(current ? current.name : name);
+      }
+    });
+    const people = [];
+    for (const entry of teachers.values()) {
+      const record = accounts.get(entry.username);
+      if (record && (record.school_id !== school.id || record.role !== 'teacher' || record.active === false)) {
+        errors.push({ line: entry.line, message: `Tên đăng nhập ${entry.username} đã được dùng cho tài khoản khác, vui lòng chọn tên khác.` });
+        continue;
+      }
+      people.push({ username: entry.username, name: entry.name || (record && record.name) || '', classes: entry.classes, action: record ? 'update' : 'create', previous: record ? [...(record.classes || [])] : [] });
+    }
+    errors.sort((a, b) => a.line - b.line);
+    return { classes, accounts: people, errors };
+  }
+  // Campaigns of one school as the school portal shows them, with the window they are in today.
+  function portalCampaigns(schoolId) {
+    const all = rows(), day = today();
+    return db().campaigns.filter((c) => c.school_id === schoolId).map((c) => {
+      const info = campaignView(c, all), start = c.start_date || c.test_date, end = c.end_date || '';
+      const window_ = c.status !== 'open' ? 'closed' : end && day < start ? 'upcoming' : end && day > end ? 'ended' : 'open';
+      return { id: c.id, name: c.name || '', start_date: start, end_date: end || start, status: c.status, window: window_, grades: [...(c.grades || [])], classes: [...(c.classes || [])], teacher: c.teacher || '', join_code: c.join_code, students: info.students, completed: info.completed };
+    }).sort((a, b) => b.start_date.localeCompare(a.start_date));
+  }
+  D.portalCampaigns = portalCampaigns;
   function schoolsCsv() {
     initCollections(); auth(false);
     const all = rows();
@@ -671,6 +722,44 @@
       const item = { id: D.uid('class'), grade, name, teacher_name: text(body.teacher_name) };
       school.classes.push(item); audit('school_class_add', school.id, { name }); D.save();
       return D.ok({ class: item }, 201);
+    }
+    if (route === '/api/admin/school-import' && method === 'POST') {
+      const school = getSchool(text(body.school_id));
+      const accounts = window.ICanPortalAccounts;
+      const rowsIn = Array.isArray(body.rows) ? body.rows : [];
+      if (!rowsIn.length) return fail(400, 'Tệp chưa có dòng dữ liệu nào, bạn hãy kiểm tra lại tệp rồi tải lên.', 'empty_import');
+      if (rowsIn.length > 500) return fail(400, 'Mỗi lần tải lên tối đa 500 dòng, bạn hãy chia nhỏ tệp rồi tải lại.', 'import_too_large');
+      const plan = planImport(school, rowsIn);
+      const summary = { classes_new: plan.classes.filter((c) => c.action === 'create').length, classes_updated: plan.classes.filter((c) => c.action === 'update').length, accounts_new: plan.accounts.filter((a) => a.action === 'create').length, accounts_updated: plan.accounts.filter((a) => a.action === 'update').length };
+      if (body.dry_run !== false) return D.ok({ dry_run: true, summary, classes: plan.classes, accounts: plan.accounts.map(({ previous, ...a }) => a), errors: plan.errors });
+      if (plan.errors.length) return D.fail(400, `Tệp còn ${plan.errors.length} dòng chưa hợp lệ, bạn hãy sửa rồi tải lại để tạo.`, 'import_invalid', { errors: plan.errors });
+      // All or nothing: a failure part-way restores the class list and the accounts exactly as they were.
+      const snapshot = JSON.stringify({ classes: school.classes || [], accounts: db().portal_accounts || [] });
+      const result = [];
+      try {
+        school.classes = Array.isArray(school.classes) ? school.classes : [];
+        for (const item of plan.classes) {
+          const found = school.classes.find((c) => accounts.classKey(c.name) === accounts.classKey(item.name));
+          if (found) { if (item.teacher_name) found.teacher_name = item.teacher_name; }
+          else school.classes.push({ id: D.uid('class'), grade: item.grade, name: item.name, teacher_name: item.teacher_name });
+        }
+        for (const person of plan.accounts) {
+          if (person.action === 'create') {
+            const made = accounts.create({ school_id: school.id, username: person.username, role: 'teacher', classes: person.classes, name: person.name || undefined });
+            result.push({ username: person.username, name: made.account.name, classes: made.account.classes, action: 'create', password: made.password });
+          } else {
+            const merged = [...new Set([...person.previous, ...person.classes])];
+            const made = accounts.update(school.id, person.username, { classes: merged });
+            result.push({ username: person.username, name: made.account.name, classes: made.account.classes, action: 'update' });
+          }
+        }
+      } catch (error) {
+        const before = JSON.parse(snapshot); school.classes = before.classes; db().portal_accounts = before.accounts; D.save();
+        throw error;
+      }
+      audit('school_import', school.id, { ...summary });
+      D.save();
+      return D.ok({ dry_run: false, summary, accounts: result }, 201);
     }
     if (route === '/api/admin/portal-accounts' && method === 'GET' && url.searchParams.get('all')) {
       const accounts = window.ICanPortalAccounts;

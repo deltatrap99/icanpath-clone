@@ -84,9 +84,9 @@
     return session();
   }
   function logout() { sessionStore().removeItem(SESSION_KEY); }
-  function requireSchool() {
+  function requireSchool(message = 'Vui lòng dùng tài khoản nhà trường để quản lý tài khoản giáo viên.') {
     const viewer = session();
-    if (viewer?.role !== 'school') fail('Vui lòng dùng tài khoản nhà trường để quản lý tài khoản giáo viên.', 'forbidden');
+    if (viewer?.role !== 'school') fail(message, 'forbidden');
     return viewer;
   }
   function ownTeacher(viewer, username) {
@@ -101,6 +101,11 @@
       const classes = allowedClasses(account, source);
       return { ...account, classes, class_name: classes.join(', '), grade: gradeOf(classes[0]) };
     });
+  }
+  // Campaigns and join codes of the signed-in school, read only. Teacher accounts never see them.
+  function campaigns() {
+    const viewer = requireSchool('Chỉ tài khoản nhà trường mới xem được các đợt kiểm tra và mã tham gia.');
+    return clone(window.ICanDemo?.portalCampaigns?.(viewer.school_id) || []);
   }
   function schoolClasses() { const viewer = requireSchool(); return sourceFor(viewer.school_id).classrooms; }
   // Passwords are returned only here, once, when a teacher account is created or reset.
@@ -184,5 +189,5 @@
     });
     return { report: cohortReport, student, context_error: group?.criterion || null, evidence };
   }
-  window.ICanSchoolService = { login, logout, session, teacherAccounts, schoolClasses, createTeacher, resetTeacherPassword, revokeTeacher, updateTeacherClasses, report, page, errorReport, studentReport, skills: { ...SKILLS }, levels: [...LEVELS] };
+  window.ICanSchoolService = { login, logout, session, campaigns, teacherAccounts, schoolClasses, createTeacher, resetTeacherPassword, revokeTeacher, updateTeacherClasses, report, page, errorReport, studentReport, skills: { ...SKILLS }, levels: [...LEVELS] };
 })();

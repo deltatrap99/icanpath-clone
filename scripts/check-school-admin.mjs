@@ -110,6 +110,65 @@ const past = (await call('/api/staff/campaigns', 'POST', { school_id: schoolId, 
 await fails('/api/join/' + past.join_code, 'GET', undefined, 'campaign_ended');
 assert((await call('/api/join/E8YYZD')).grades.length > 0, 'campaigns created before date ranges keep working');
 
+// Bulk import: classes and teacher accounts from one file, checked first and created all or nothing.
+const school2 = (await call('/api/staff/schools', 'POST', { province_code: provinces[0].code, ward_name: 'Phường Ba Đình', name: 'THCS Nhập hàng loạt', ownership: 'public' })).school;
+const file = [
+  { line: 2, grade: '6', name: '6A1', teacher_name: 'Cô Lan', username: 'lan.import' },
+  { line: 3, grade: '6', name: '6A2', teacher_name: 'Cô Lan', username: 'lan.import' },
+  { line: 4, grade: 'Khối 7', name: '7 B1', teacher_name: 'Thầy Minh', username: 'minh.import' },
+  { line: 5, grade: '7', name: '7B2', teacher_name: '', username: '' },
+];
+const asImport = (rows, dry = true, id = school2.id) => call('/api/admin/school-import', 'POST', { school_id: id, rows, dry_run: dry });
+await fails('/api/admin/school-import', 'POST', { school_id: school2.id, rows: [] }, 'empty_import');
+const preview = await asImport(file);
+assert.equal(preview.dry_run, true);
+same(preview.summary, { classes_new: 4, classes_updated: 0, accounts_new: 2, accounts_updated: 0 });
+assert.equal(preview.errors.length, 0);
+assert.equal((D.db.schools.find(item => item.id === school2.id).classes || []).length, 0, 'a preview creates nothing');
+assert.equal(D.db.portal_accounts.some(item => item.username === 'lan.import'), false);
+const broken = await asImport([
+  { line: 2, grade: '12', name: '12A1' }, { line: 3, grade: '6', name: '7A1' }, { line: 4, grade: '6', name: '6A1' }, { line: 5, grade: '6', name: '6a1' },
+  { line: 6, grade: '6', name: '6A3', username: 'Co Lan' }, { line: 7, grade: '6', name: '6A4', username: 'co.lan' }, { line: 8, grade: '', name: '' },
+]);
+same(broken.errors.map(item => item.line), [2, 3, 5, 6, 7, 8]);
+assert.match(broken.errors[0].message, /từ lớp 3 đến lớp 11/);
+assert.match(broken.errors[2].message, /dòng 4/);
+assert.match(broken.errors[4].message, /đã được dùng cho tài khoản khác/);
+await fails('/api/admin/school-import', 'POST', { school_id: school2.id, rows: [{ line: 2, grade: '12', name: '12A1' }], dry_run: false }, 'import_invalid');
+assert.equal((D.db.schools.find(item => item.id === school2.id).classes || []).length, 0, 'a file with errors creates nothing');
+const made = await asImport(file, false);
+same(made.summary, { classes_new: 4, classes_updated: 0, accounts_new: 2, accounts_updated: 0 });
+const lanMade = made.accounts.find(item => item.username === 'lan.import');
+assert.match(lanMade.password, /^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/);
+same(lanMade.classes, ['6A1', '6A2']);
+same(made.accounts.find(item => item.username === 'minh.import').classes, ['7B1']);
+same(D.db.schools.find(item => item.id === school2.id).classes.map(item => [item.name, item.teacher_name]), [['6A1', 'Cô Lan'], ['6A2', 'Cô Lan'], ['7B1', 'Thầy Minh'], ['7B2', '']]);
+assert.equal(D.db.portal_accounts.find(item => item.username === 'lan.import').pass_hash.startsWith('h1:'), true, 'imported passwords are stored hashed');
+assert.equal(context.window.ICanSchoolService.login('lan.import', lanMade.password).account, 'lan.import');
+context.window.ICanSchoolService.logout();
+// A second run reuses the classes and accounts, adds the new class to the teacher and issues no new password.
+const again2 = await asImport([...file, { line: 6, grade: '7', name: '7B3', teacher_name: 'Cô Lan', username: 'lan.import' }], false);
+same(again2.summary, { classes_new: 1, classes_updated: 4, accounts_new: 0, accounts_updated: 2 });
+assert(again2.accounts.every(item => item.password === undefined));
+same(again2.accounts.find(item => item.username === 'lan.import').classes, ['6A1', '6A2', '7B3']);
+
+// The school account sees the campaigns and join codes of its own school only, a teacher account sees none.
+const own = (await call('/api/staff/campaigns', 'POST', { school_id: school2.id, start_date: today, end_date: iso(2), classes: ['6A1'], teacher_account: 'lan.import' })).campaign;
+const schoolLogin = await call('/api/admin/portal-accounts', 'POST', { school_id: school2.id, action: 'create', username: 'truong.import', role: 'school' });
+const portal = context.window.ICanSchoolService;
+portal.login('truong.import', schoolLogin.password);
+const listed = portal.campaigns();
+same(listed.map(item => item.join_code), [own.join_code]);
+assert.equal(listed[0].window, 'open');
+same(listed[0].classes, ['6A1']);
+assert.equal(listed[0].teacher, 'Cô Lan');
+assert(!listed.some(item => item.join_code === byTeacher.join_code), 'campaigns of another school stay hidden');
+portal.logout();
+portal.login('lan.import', lanMade.password);
+assert.throws(() => portal.campaigns(), error => error.code === 'forbidden');
+portal.logout();
+await call('/api/admin/campaigns/' + own.id, 'DELETE', { confirm: own.id });
+
 // A class used by a campaign cannot be removed until the campaign is gone.
 await fails('/api/admin/school-classes', 'POST', { school_id: schoolId, action: 'remove', class_id: a1.id }, 'class_in_use');
 
@@ -133,4 +192,4 @@ await call('/api/staff/login', 'POST', { username: 'staff', password: 'demo123' 
 await fails('/api/admin/school-classes', 'POST', { school_id: schoolId, action: 'add', grade: 8, name: '8A1' }, 'forbidden');
 await fails('/api/admin/schools/' + schoolId, 'PATCH', { ge_staff: '' }, 'forbidden');
 assert((await call('/api/staff/school-setup?school_id=' + schoolId)).classes.length === 3, 'staff can still read the class list');
-console.log('School admin checks passed: GE staff assignment, class lists, teacher accounts from the class list, account lookup, date-range campaigns by class and teacher, join window and class checks, school list export and role boundaries.');
+console.log('School admin checks passed: GE staff assignment, class lists, bulk import of classes and teacher accounts, school-side campaign list, teacher accounts from the class list, account lookup, date-range campaigns by class and teacher, join window and class checks, school list export and role boundaries.');

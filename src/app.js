@@ -1195,6 +1195,43 @@ function staffLogin() {
     h('p', { class: 'small muted' }, 'Nhân viên và quản trị viên đăng nhập bằng tài khoản được cấp để truy cập các chức năng quản lý.'),
     h('p', {}, h('button', { type: 'submit', class: 'btn-lg btn-block' }, 'Đăng nhập'))));
 }
+// Small CSV helpers for the class list import and the credentials file. Excel opens the UTF-8 files because of the byte order mark.
+function parseCsv(input) {
+  const text = String(input).replace(/^\uFEFF/, '');
+  const first = text.split(/\r?\n/, 1)[0];
+  const delimiter = [',', ';', '\t'].map((d) => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
+    else if (c === '"') quoted = true;
+    else if (c === delimiter) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+const csvCell = (value) => '"' + String(value == null ? '' : value).replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
+const csvText = (table) => '\uFEFF' + table.map((line) => line.map(csvCell).join(',')).join('\r\n') + '\r\n';
+function saveTextFile(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const foldText = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// Reads the first row as column names, so the columns may come in any order.
+function importRowsFrom(text) {
+  const table = parseCsv(text).filter((r) => r.some((c) => String(c).trim()));
+  if (!table.length) return { error: 'Tệp chưa có dòng dữ liệu nào, bạn hãy kiểm tra lại tệp rồi tải lên.' };
+  const names = table[0].map(foldText);
+  const find = (...keys) => names.findIndex((n) => keys.includes(n));
+  const col = { grade: find('khoi', 'khoi lop'), name: find('lop', 'ten lop'), teacher: find('giao vien', 'giao vien phu trach', 'ten giao vien'), username: find('ten dang nhap', 'tai khoan', 'username') };
+  if (col.grade < 0 || col.name < 0) return { error: 'Dòng đầu tiên của tệp cần có cột "Khối" và cột "Lớp", bạn có thể tải file mẫu để xem đúng định dạng.' };
+  const get = (r, i) => (i >= 0 ? String(r[i] ?? '').trim() : '');
+  return { rows: table.slice(1).map((r, i) => ({ line: i + 2, grade: get(r, col.grade), name: get(r, col.name), teacher_name: get(r, col.teacher), username: get(r, col.username) })) };
+}
+const IMPORT_TEMPLATE = [['Khối', 'Lớp', 'Giáo viên phụ trách', 'Tên đăng nhập'], ['6', '6A1', 'Nguyễn Thị Lan', 'co.lan'], ['6', '6A2', 'Nguyễn Thị Lan', 'co.lan'], ['7', '7B1', 'Trần Văn Minh', 'thay.minh'], ['7', '7B2', '', '']];
 // Class list of a school: grade, then the classes of that grade with the teacher in charge. Teacher accounts and campaigns pick from this list.
 function schoolClassesCard(schools) {
   if (!schools.length) return null;
@@ -1235,12 +1272,55 @@ function schoolClassesCard(schools) {
       h('div', {}, h('label', { for: 'class-teacher' }, 'Giáo viên phụ trách (không bắt buộc)'), h('input', { type: 'text', id: 'class-teacher', maxlength: 120, autocomplete: 'off', value: state.teacher_name, placeholder: 'Ví dụ: Cô Nguyễn Thị Lan', oninput: (e) => (state.teacher_name = e.target.value) }))),
       h('p', { style: 'margin-top:12px' }, h('button', { type: 'button', id: 'class-add', onclick: addClass }, `＋ Thêm lớp vào khối ${state.grade}`)));
   };
-  const school = h('select', { id: 'class-school', onchange: (e) => { state.school_id = e.target.value; refresh(); } }, schools.map((x) => h('option', { value: x.id }, x.name)));
+  const school = h('select', { id: 'class-school', onchange: (e) => { state.school_id = e.target.value; importBox.replaceChildren(importIntro()); refresh(); } }, schools.map((x) => h('option', { value: x.id }, x.name)));
+  // Bulk import: the file is checked first, then classes and teacher accounts are created together or not at all.
+  const importBox = h('div', { class: 'school-import', id: 'school-import' });
+  const pickFile = h('input', { type: 'file', id: 'import-file', style: 'position:absolute;width:1px;height:1px;opacity:0;overflow:hidden', accept: '.csv,text/csv,text/plain', onchange: async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (file) previewImport(await file.text());
+  } });
+  function importIntro() {
+    return h('div', {}, h('h3', {}, 'Tải danh sách lớp kèm giáo viên (CSV)'),
+      h('p', { class: 'small muted' }, 'Mỗi dòng gồm khối, tên lớp, giáo viên phụ trách và tên đăng nhập. Giáo viên phụ trách nhiều lớp thì dùng cùng một tên đăng nhập ở các dòng, hệ thống chỉ tạo một tài khoản cho giáo viên đó. Để trống tên đăng nhập nếu chỉ cần tạo lớp. Nếu đang dùng Excel, hãy lưu tệp thành CSV UTF-8 rồi tải lên.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn2 small', id: 'import-template', onclick: () => saveTextFile('mau-danh-sach-lop.csv', csvText(IMPORT_TEMPLATE)) }, 'Tải file mẫu'),
+        h('label', { class: 'btn btn-blue small', for: 'import-file' }, 'Chọn tệp CSV'), pickFile));
+  }
+  async function previewImport(content) {
+    const parsed = importRowsFrom(content);
+    if (parsed.error) return importBox.replaceChildren(importIntro(), h('p', { class: 'detail-error', role: 'alert', id: 'import-error' }, parsed.error));
+    try {
+      const r = (await api('/api/admin/school-import', { method: 'POST', body: { school_id: state.school_id, rows: parsed.rows, dry_run: true } })).data;
+      const sum = r.summary, bad = r.errors.length;
+      importBox.replaceChildren(importIntro(),
+        h('div', { class: 'card ' + (bad ? 'tint-red' : 'tint-green'), id: 'import-preview' },
+          h('b', {}, bad ? `Tệp còn ${bad} dòng chưa hợp lệ` : 'Tệp hợp lệ, bạn có thể tạo ngay'),
+          h('p', { class: 'small' }, `${sum.classes_new} lớp mới, ${sum.classes_updated} lớp đã có được cập nhật giáo viên, ${sum.accounts_new} tài khoản giáo viên mới và ${sum.accounts_updated} tài khoản đã có được thêm lớp.`),
+          bad ? h('ul', { class: 'list small', id: 'import-errors' }, r.errors.map((x) => h('li', {}, h('b', {}, `Dòng ${x.line}: `), x.message))) : null,
+          r.classes.length ? tbl(['Dòng', 'Khối', 'Lớp', 'Giáo viên', 'Tên đăng nhập', 'Việc sẽ làm'], r.classes.map((c) => [c.line, c.grade, c.name, c.teacher_name || 'Chưa có', c.username || 'Không tạo tài khoản', c.action === 'create' ? 'Tạo lớp mới' : 'Cập nhật lớp đã có'])) : null,
+          h('div', { class: 'row' }, h('button', { type: 'button', id: 'import-apply', disabled: !!bad, onclick: () => applyImport(parsed.rows) }, 'Tạo lớp và tài khoản'), h('button', { type: 'button', class: 'btn2', onclick: () => importBox.replaceChildren(importIntro()) }, 'Bỏ qua'))));
+    } catch (e) { toast(e.message); }
+  }
+  async function applyImport(rows) {
+    try {
+      const r = (await api('/api/admin/school-import', { method: 'POST', body: { school_id: state.school_id, rows, dry_run: false } })).data;
+      const created = r.accounts.filter((a) => a.password);
+      const schoolName = schools.find((x) => x.id === state.school_id)?.name || '';
+      importBox.replaceChildren(importIntro(), h('div', { class: 'card tint-green', id: 'import-result' },
+        h('b', {}, `Đã tạo ${r.summary.classes_new} lớp và ${r.summary.accounts_new} tài khoản giáo viên`),
+        created.length ? h('p', { class: 'small' }, 'Mật khẩu chỉ hiển thị lần này, bạn hãy tải file hoặc sao chép và gửi riêng cho từng giáo viên, vì hệ thống không thể xem lại mật khẩu.') : h('p', { class: 'small' }, 'Các tài khoản trong tệp đã có từ trước nên không có mật khẩu mới, bạn có thể đặt lại mật khẩu ở thẻ "Cấp và quản lý tài khoản cổng trường".'),
+        r.accounts.length ? tbl(['Tên đăng nhập', 'Mật khẩu', 'Lớp phụ trách'], r.accounts.map((a) => [h('code', {}, a.username), a.password ? h('code', { class: 'portal-password' }, a.password) : 'Giữ nguyên', a.classes.join(', ')])) : null,
+        h('div', { class: 'row' },
+          created.length ? h('button', { type: 'button', id: 'import-download', onclick: () => saveTextFile('tai-khoan-giao-vien.csv', csvText([['Trường', 'Tên đăng nhập', 'Mật khẩu', 'Lớp phụ trách'], ...created.map((a) => [schoolName, a.username, a.password, a.classes.join(', ')])])) }, 'Tải file tên đăng nhập và mật khẩu') : null,
+          h('button', { type: 'button', class: 'btn2', onclick: () => importBox.replaceChildren(importIntro()) }, 'Đã lưu lại'))));
+      document.dispatchEvent(new Event('ican-classes-changed')); await refresh();
+    } catch (e) { toast(e.message); }
+  }
+  importBox.replaceChildren(importIntro());
   refresh();
   return h('details', { class: 'card', id: 'school-classes' }, h('summary', {}, h('b', {}, 'Danh sách lớp của trường')),
     h('p', { class: 'small muted' }, 'Tạo khối, rồi tạo các lớp trong khối kèm tên giáo viên phụ trách. Tài khoản giáo viên và đợt kiểm tra sẽ chọn lớp từ danh sách này.'),
     h('div', { style: 'max-width:420px' }, h('label', { for: school.id }, 'Trường'), school),
-    h('label', {}, 'Khối'), gradeBox, listBox, formBox);
+    h('label', {}, 'Khối'), gradeBox, listBox, formBox, importBox);
 }
 // Portal accounts for schools and teachers. A password is shown once, right after it is created or reset.
 function portalAccountsCard(schools) {

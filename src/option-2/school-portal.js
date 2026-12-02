@@ -4,6 +4,7 @@
   const service = () => window.ICanSchoolService;
   function href({ grade = '', class_name = '', skill = 'overall', focus = '', error = '', student = '', search = '', page = 1, view = '' } = {}) {
     if (view === 'teachers') return '#/school-portal?view=teachers';
+    if (view === 'campaigns') return '#/school-portal?view=campaigns';
     const query = new URLSearchParams();
     if (grade) query.set('grade', grade);
     if (class_name) query.set('class', class_name);
@@ -68,6 +69,42 @@
     }));
   }
   const pickedClasses = box => [...box.querySelectorAll('input[type=checkbox]')].filter(input => input.checked).map(input => input.value);
+  // Campaigns of the school with their join codes, read only. Teacher accounts do not reach this page.
+  const DATE = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+  const WINDOW = { open: ['Đang mở', 'ok'], upcoming: ['Chưa bắt đầu', 'warn'], ended: ['Đã kết thúc', 'gray'], closed: ['Đã đóng', 'gray'] };
+  function renderCampaigns(h, mount, viewer, logout) {
+    const list = service().campaigns();
+    const note = h('p', { class: 'school-teacher-message', role: 'status', 'aria-live': 'polite', hidden: true });
+    const copy = async (value, label) => {
+      try { await navigator.clipboard.writeText(value); note.textContent = `Đã sao chép ${label}.`; }
+      catch { note.textContent = `Thầy cô vui lòng chọn và sao chép ${label}: ${value}`; }
+      note.hidden = false;
+    };
+    const period = item => item.start_date === item.end_date ? DATE(item.start_date) : `${DATE(item.start_date)} đến ${DATE(item.end_date)}`;
+    const rows = list.map(item => {
+      const [label, tone] = WINDOW[item.window] || WINDOW.closed;
+      const link = new URL('#/join/' + item.join_code, location.href).href;
+      return h('tr', {},
+        h('td', { 'data-label': 'Đợt kiểm tra' }, h('b', {}, item.name || 'Đợt đánh giá năng lực'), h('div', { class: 'small' }, period(item))),
+        h('td', { 'data-label': 'Lớp tham gia' }, item.classes.length ? item.classes.join(', ') : 'Khối ' + item.grades.join(', ')),
+        h('td', { 'data-label': 'Giáo viên' }, item.teacher || 'Chưa gắn giáo viên'),
+        h('td', { 'data-label': 'Mã tham gia' }, h('code', { class: 'school-join-code' }, item.join_code),
+          h('div', { class: 'school-teacher-actions' }, h('button', { type: 'button', class: 'btn2', onclick: () => copy(item.join_code, 'mã tham gia') }, 'Sao chép mã'), h('button', { type: 'button', class: 'btn2', onclick: () => copy(link, 'đường dẫn vào làm bài') }, 'Sao chép link'))),
+        h('td', { 'data-label': 'Học sinh' }, `${item.completed} / ${item.students} đã hoàn thành`),
+        h('td', { 'data-label': 'Trạng thái' }, h('span', { class: 'badge ' + tone }, label)));
+    });
+    mount(h('div', { class: 'school-portal school-teacher-directory' },
+      h('header', { class: 'school-dashboard-header' },
+        h('div', {}, h('span', { class: 'identity-kicker' }, 'KHÔNG GIAN NHÀ TRƯỜNG'), h('h1', {}, 'Đợt kiểm tra'), h('p', {}, viewer.school.name)),
+        accountActions(h, 'Quyền nhà trường', logout)),
+      h('div', { class: 'school-directory-back' }, h('a', { href: href() }, 'Về báo cáo toàn trường')),
+      h('section', { class: 'school-panel', 'aria-labelledby': 'school-campaigns-title' },
+        h('div', { class: 'school-panel-heading' }, h('h2', { id: 'school-campaigns-title' }, 'Các đợt kiểm tra của trường'), h('p', {}, 'Thầy cô gửi mã tham gia hoặc đường dẫn cho học sinh của các lớp trong đợt. Học sinh chỉ vào được trong thời gian của đợt, và chỉ chọn được các lớp tham gia đợt đó.')),
+        note,
+        rows.length ? h('table', { class: 'school-teacher-table', 'aria-labelledby': 'school-campaigns-title' },
+          h('thead', {}, h('tr', {}, ['Đợt kiểm tra', 'Lớp tham gia', 'Giáo viên', 'Mã tham gia', 'Học sinh', 'Trạng thái'].map(label => h('th', { scope: 'col' }, label)))),
+          h('tbody', {}, rows)) : h('p', {}, 'Trường chưa có đợt kiểm tra nào, thầy cô vui lòng liên hệ người phụ trách ICANPath để tạo đợt cho trường.'))));
+  }
   function renderTeachers(h, mount, viewer, logout, onRoute) {
     const service_ = service();
     const classes = service_.schoolClasses();
@@ -150,6 +187,7 @@
     let report, errorData;
     try {
       if (query.get('view') === 'teachers') return renderTeachers(h, mount, viewer, logout, onRoute);
+      if (query.get('view') === 'campaigns' && !teacher) return renderCampaigns(h, mount, viewer, logout);
       if (query.get('student')) {
         mount(window.ICanSchoolStudentReport.render(h, service().studentReport(requestedScope, query.get('student'), errorId), query));
         const heading = document.querySelector('.school-personal-hero h1'); heading.setAttribute('tabindex', '-1'); heading.focus({ preventScroll: true });
@@ -190,6 +228,7 @@
       h('div', { class: 'school-context-line' },
         h('span', {}, window.ICanIdentity.icon('calendar', 18), `Năm học ${report.school.year}`), h('span', {}, `Đợt đánh giá ${report.school.date}`),
         h('a', { href: href({ ...scope, focus: 'skills' }), onclick: revisitSkills }, 'Phân tích từng kỹ năng', window.ICanIdentity.icon('chart', 17)),
+        teacher ? null : h('a', { href: href({ view: 'campaigns' }) }, 'Đợt kiểm tra'),
         teacher ? null : h('a', { href: href({ view: 'teachers' }) }, 'Tài khoản giáo viên'),
         teacher || !report.classrooms.length ? null : h('a', { href: href({ grade: Number(report.classrooms[0].slice(0, 2)) || '', class_name: report.classrooms[0] }) }, 'Xem nhanh lớp ' + report.classrooms[0], window.ICanIdentity.icon('arrow', 17))),
       filters(h, report, teacher, setScope, viewer),
