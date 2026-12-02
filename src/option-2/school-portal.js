@@ -46,6 +46,22 @@
         h('form', { onsubmit: submit }, h('label', { for: username.id }, 'Tên đăng nhập'), username, h('label', { for: password.id }, 'Mật khẩu'), password, error, h('button', { type: 'submit', class: 'school-login-submit' }, 'Đăng nhập', window.ICanIdentity.icon('arrow', 20))),
         h('p', { class: 'school-login-note' }, 'Nếu cần hỗ trợ đăng nhập, thầy cô vui lòng liên hệ người phụ trách ICANPath.'))));
   }
+  // The sections of the school area as labelled cards, so each one says what it opens. current is report, campaigns or teachers.
+  function portalNav(h, viewer, current, { scope = {}, onSkills } = {}) {
+    const teacher = viewer.role === 'teacher';
+    const items = [
+      { key: 'report', icon: 'chart', title: teacher ? 'Báo cáo lớp' : 'Báo cáo toàn trường', text: teacher ? 'Điểm và trình độ của các lớp phụ trách' : 'Điểm, trình độ theo khối và lớp', href: href(teacher ? { class_name: viewer.class_name || '' } : {}) },
+      { key: 'skills', icon: 'puzzle', title: 'Phân tích từng kỹ năng', text: 'Nghe, Đọc, Nói, Viết và lỗi thường gặp', href: href({ ...scope, focus: 'skills' }), onclick: onSkills },
+      { key: 'campaigns', icon: 'calendar', title: 'Đợt kiểm tra', text: 'Mã tham gia, danh sách học sinh và link kết quả', href: href({ view: 'campaigns' }) },
+      teacher ? null : { key: 'teachers', icon: 'user', title: 'Tài khoản giáo viên', text: 'Cấp tài khoản, sửa lớp, đặt lại mật khẩu', href: href({ view: 'teachers' }) },
+    ].filter(Boolean);
+    return h('nav', { class: 'school-nav noprint', 'aria-label': 'Các mục của khu vực nhà trường' }, items.map(item => {
+      const here = item.key === current;
+      return h('a', { class: 'school-nav-card' + (here ? ' current' : ''), href: item.href, onclick: item.onclick, 'aria-current': here ? 'page' : null },
+        h('span', { class: 'school-nav-icon' }, window.ICanIdentity.icon(item.icon, 22)),
+        h('span', { class: 'school-nav-text' }, h('b', {}, item.title), h('small', {}, item.text)));
+    }));
+  }
   function accountActions(h, label, logout) {
     return h('div', { class: 'school-dashboard-account' },
       h('span', { class: 'school-data-badge' }, label),
@@ -123,7 +139,7 @@
       h('header', { class: 'school-dashboard-header' },
         h('div', {}, h('span', { class: 'identity-kicker' }, teacher ? 'KHÔNG GIAN GIÁO VIÊN' : 'KHÔNG GIAN NHÀ TRƯỜNG'), h('h1', {}, 'Đợt kiểm tra'), h('p', {}, viewer.school.name)),
         accountActions(h, teacher ? viewer.name + ' (' + viewer.account + ')' : 'Quyền nhà trường', logout)),
-      h('div', { class: 'school-directory-back' }, h('a', { href: href({ class_name: viewer.class_name || '' }) }, teacher ? 'Về báo cáo các lớp phụ trách' : 'Về báo cáo toàn trường')),
+      portalNav(h, viewer, 'campaigns'),
       h('section', { class: 'school-panel', 'aria-labelledby': 'school-campaigns-title' },
         h('div', { class: 'school-panel-heading' }, h('h2', { id: 'school-campaigns-title' }, teacher ? 'Các đợt kiểm tra của lớp phụ trách' : 'Các đợt kiểm tra của trường'), h('p', {}, 'Thầy cô gửi mã tham gia hoặc đường dẫn cho học sinh của các lớp trong đợt, và chọn một đợt để xem danh sách học sinh. Học sinh chỉ vào được trong thời gian của đợt, và chỉ chọn được các lớp tham gia đợt đó.')),
         note,
@@ -178,6 +194,7 @@
       h('header', { class: 'school-dashboard-header' },
         h('div', {}, h('span', { class: 'identity-kicker' }, teacher ? 'KHÔNG GIAN GIÁO VIÊN' : 'KHÔNG GIAN NHÀ TRƯỜNG'), h('h1', {}, item.name || 'Đợt đánh giá năng lực'), h('p', {}, `${viewer.school.name}, ${period(item)}`)),
         accountActions(h, teacher ? viewer.name + ' (' + viewer.account + ')' : 'Quyền nhà trường', logout)),
+      portalNav(h, viewer, 'campaigns'),
       h('div', { class: 'school-directory-back' }, h('a', { href: href({ view: 'campaigns' }) }, 'Về danh sách đợt kiểm tra')),
       h('section', { class: 'school-panel', 'aria-label': 'Thông tin đợt kiểm tra' },
         h('div', { class: 'school-campaign-meta' },
@@ -252,7 +269,7 @@
       h('header', { class: 'school-dashboard-header' },
         h('div', {}, h('span', { class: 'identity-kicker' }, 'KHÔNG GIAN NHÀ TRƯỜNG'), h('h1', {}, 'Tài khoản giáo viên'), h('p', {}, viewer.school.name)),
         accountActions(h, 'Quyền nhà trường', logout)),
-      h('div', { class: 'school-directory-back' }, h('a', { href: href() }, 'Về báo cáo toàn trường')),
+      portalNav(h, viewer, 'teachers'),
       notice,
       h('section', { class: 'school-panel', 'aria-labelledby': 'school-teacher-directory-title' },
         h('div', { class: 'school-panel-heading' }, h('h2', { id: 'school-teacher-directory-title' }, 'Tài khoản theo lớp'), h('p', {}, 'Mỗi giáo viên chỉ xem được các lớp được giao. Mật khẩu không được lưu để xem lại, thầy cô có thể đặt lại mật khẩu khi cần.')),
@@ -367,12 +384,8 @@
           h('h1', {}, teacher ? (scope.class_name ? 'Báo cáo lớp ' + scope.class_name : 'Báo cáo các lớp phụ trách') : report.school.name),
           h('p', {}, teacher ? report.school.name : 'Thầy cô cùng nhìn rõ bức tranh năng lực tiếng Anh, để đồng hành với từng lớp học.')),
         accountActions(h, teacher ? viewer.name + ' (' + viewer.account + ')' : 'Báo cáo nhà trường', logout)),
-      h('div', { class: 'school-context-line' },
-        h('span', {}, window.ICanIdentity.icon('calendar', 18), `Năm học ${report.school.year}`), h('span', {}, `Đợt đánh giá ${report.school.date}`),
-        h('a', { href: href({ ...scope, focus: 'skills' }), onclick: revisitSkills }, 'Phân tích từng kỹ năng', window.ICanIdentity.icon('chart', 17)),
-        h('a', { href: href({ view: 'campaigns' }) }, 'Đợt kiểm tra'),
-        teacher ? null : h('a', { href: href({ view: 'teachers' }) }, 'Tài khoản giáo viên'),
-        teacher || !report.classrooms.length ? null : h('a', { href: href({ grade: Number(report.classrooms[0].slice(0, 2)) || '', class_name: report.classrooms[0] }) }, 'Xem nhanh lớp ' + report.classrooms[0], window.ICanIdentity.icon('arrow', 17))),
+      h('div', { class: 'school-context-line' }, h('span', {}, window.ICanIdentity.icon('calendar', 18), `Năm học ${report.school.year}`), h('span', {}, `Đợt đánh giá gần nhất ${report.school.date}`)),
+      portalNav(h, viewer, 'report', { scope, onSkills: revisitSkills }),
       filters(h, report, teacher, setScope, viewer),
       exportBar(h, scope, report.school.name),
       teacher ? null : h('div', { class: 'school-scope-heading', 'aria-live': 'polite' }, h('h2', {}, scope.label), h('p', {}, `Phạm vi này có ${report.summary.total} học sinh thuộc ${report.summary.classes} lớp, đang xem kết quả ${service().skills[scope.skill].toLowerCase()}.`)),
