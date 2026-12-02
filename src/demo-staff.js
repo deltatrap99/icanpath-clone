@@ -470,6 +470,21 @@
     db().consult_leads = (db().consult_leads || []).filter((lead) => !ids.has(lead.student_id));
     return { students: ids.size, sessions, results };
   }
+  const toHex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
+  const fromHex = (hex) => Uint8Array.from(hex.match(/../g) || [], (h) => parseInt(h, 16));
+  // Without a secret file the admin keeps the demo password. With one, only the PBKDF2 hash of the real password is compared.
+  async function adminPasswordOk(password) {
+    const secret = window.ICanAdminSecret;
+    if (!secret) return password === 'demo123';
+    const subtle = globalThis.crypto && globalThis.crypto.subtle;
+    if (!subtle || typeof password !== 'string' || !password) return false;
+    const key = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromHex(secret.salt), iterations: secret.iterations }, key, 256);
+    const got = toHex(bits);
+    let diff = got.length ^ secret.hash.length;
+    for (let i = 0; i < got.length; i++) diff |= got.charCodeAt(i) ^ (secret.hash.charCodeAt(i) || 0);
+    return diff === 0;
+  }
   function confirmId(body, id) {
     if (text(body.confirm) !== id) return fail(400, 'Bạn hãy nhập đúng mã của mục cần xóa để xác nhận thao tác với dữ liệu.', 'confirmation_required');
   }
@@ -507,13 +522,15 @@
     }
     if (route === '/api/staff/login' && method === 'POST') {
       const username = text(body.username).toLowerCase();
-      if (body.password !== 'demo123') return fail(401, 'Tên đăng nhập hoặc mật khẩu không đúng.', 'invalid_credentials');
+      // The root admin has its own password, kept as a salted PBKDF2 hash in src/admin-secret.js. Every other demo account keeps demo123.
+      const root = username === 'admin';
+      if (!(root ? await adminPasswordOk(body.password) : body.password === 'demo123')) return fail(401, 'Tên đăng nhập hoặc mật khẩu không đúng.', 'invalid_credentials');
       let user = db().users.find((u) => text(u.username).toLowerCase() === username);
       if (!user && username === 'admin') user = { id: 'admin-root', username: 'admin', display_name: 'Quản trị viên', role: 'admin', active: true, password: 'demo123' };
       if (!user && username === 'staff') user = { id: 'staff-demo', username: 'staff', display_name: 'Nhân viên GE', role: 'staff', active: true, password: 'demo123' };
       const shared = username === 'ge demo' && db().shared_login === true;
       if (shared) user = { id: 'ge-shared-demo', username: 'GE Demo', display_name: 'Nhân viên GE', role: 'staff', active: true, shared: true };
-      if (!user || !user.active || (user.password && user.password !== 'demo123')) return fail(401, 'Tên đăng nhập hoặc mật khẩu không đúng, hoặc tài khoản đã khóa.', 'invalid_credentials');
+      if (!user || !user.active || (!root && user.password && user.password !== 'demo123')) return fail(401, 'Tên đăng nhập hoặc mật khẩu không đúng, hoặc tài khoản đã khóa.', 'invalid_credentials');
       user.last_login_at = stamp();
       db().me = { ...meView(user), shared: !!user.shared };
       audit('staff_login', user.id, { role: user.role }); D.save();

@@ -58,7 +58,7 @@ Thầy cô có thể chọn từng lỗi để mở danh sách đúng các học
 | Báo cáo mẫu | `/#/r/demo-result` |
 | Nhà trường | `/#/school-portal` · user `chuyenhungyen` · password `demo123` |
 | Nhân viên | `/#/staff` · user `GE Demo` hoặc `staff` · password `demo123` |
-| Quản trị | `/#/staff` · user `admin` · password `demo123` |
+| Quản trị | `/#/staff` · user `admin` · mật khẩu do chủ dự án giữ (xem bên dưới) |
 | Báo cáo trường | `/#/school/demo-school` |
 
 Luồng học sinh gồm bốn bước nhập thông tin, năm phần kiểm tra có đồng hồ riêng, nghe âm thanh, ghi âm micro, nhập bài viết, kết quả, biểu đồ, QR và bài học gợi ý. Luồng GE gồm tổng quan, trường, đợt kiểm tra, báo cáo trường và xuất CSV; tài khoản admin thêm quản lý người dùng, tìm học sinh và nhật ký.
@@ -113,3 +113,13 @@ Nội dung hiển thị đã được biên tập thành câu đầy đủ, rõ 
 - **Cách chọn chặng:** lấy kỹ năng yếu nhất, rồi đưa ra 4 chặng liền nhau theo điểm của kỹ năng đó. Dưới 2,5 điểm thuộc nhóm Beginners, từ 2,5 thuộc nhóm Intermediate. Kết quả có độ tin cậy cao ("luyện tập") có thể ngắn hơn 4 chặng khi đã gần cuối kho, kết quả có độ tin cậy thấp ("xác nhận", ví dụ thiếu phần Nói) luôn đủ 4 chặng. Các mốc này được suy ra từ các kết quả quan sát trên trang thật, không phải công thức chính thức, nên có thể lệch vài chặng ở những điểm số chưa quan sát được.
 - **Sửa thông tin trường (Admin):** nút "Sửa thông tin" trong bảng trường sửa tên, tỉnh/thành phố, xã/phường, loại hình, trường chuyên và chương trình. School ID giữ nguyên, tên mới được cập nhật cho các đợt và báo cáo của trường, mọi thay đổi ghi vào nhật ký.
 - **Sửa tài khoản nhà trường và giáo viên (Admin):** nút "Sửa" trong danh sách tài khoản sửa tên hiển thị và với giáo viên là các lớp phụ trách. Tên đăng nhập và mật khẩu giữ nguyên.
+
+## Mật khẩu của tài khoản admin
+
+Tài khoản `admin` có mật khẩu riêng, không dùng `demo123` như các tài khoản demo khác (`staff`, `GE Demo`, nhà trường). Mã nguồn chỉ chứa giá trị băm PBKDF2-SHA256 có muối trong `src/admin-secret.js`, không thể đổi ngược ra mật khẩu, và mật khẩu không nằm ở bất kỳ file nào trong dự án. Người dựng lại dự án hỏi chủ dự án mật khẩu này, hoặc tự đặt mật khẩu của mình:
+
+```bash
+node scripts/set-admin-password.mjs --generate
+```
+
+Lệnh trên tạo mật khẩu mạnh, in ra một lần và ghi lại giá trị băm mới. Muốn dùng mật khẩu riêng thì đưa mật khẩu (từ 12 ký tự) làm tham số thay cho `--generate`. Xóa `src/admin-secret.js` thì admin quay về `demo123`. Đăng nhập admin cần mở trang bằng https hoặc localhost, vì trình duyệt chỉ cho tính băm ở các trang đó.
