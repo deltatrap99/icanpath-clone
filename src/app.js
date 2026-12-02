@@ -400,7 +400,7 @@ function lessonTop() {
 }
 function lesson(body, foot, wide) { return h('div', { class: 'lesson' }, lessonTop(), h('div', { class: 'lesson-body slide-in' + (wide ? ' wide' : '') }, body), foot); }
 const INTRO = {
-  U: ['Khởi động', 'Em sẽ trả lời một số câu hỏi về từ vựng và ngữ pháp để hệ thống xác định mức khởi đầu phù hợp với năng lực của mình.', 'hello'],
+  U: ['Khởi động', 'Em sẽ làm một vài câu hỏi ngắn về từ vựng và ngữ pháp để Peri biết nên bắt đầu từ mức nào cho vừa sức em.', 'hello'],
   L: ['Nghe hiểu', 'Em hãy bấm vào loa để nghe hội thoại tối đa hai lần rồi chọn đáp án phù hợp với nội dung đã nghe. Nếu em trả lời tốt, câu hỏi tiếp theo sẽ có độ khó cao hơn.', 'study'],
   R: ['Đọc hiểu', 'Em hãy đọc đoạn văn để nắm ý chính và những chi tiết cần thiết, sau đó chọn đáp án phù hợp nhất cho câu hỏi.', 'study'],
   S: ['Nói', 'Em sẽ thực hiện hai lượt ghi âm, gồm đọc to một câu và trả lời một câu hỏi theo chủ đề. Em hãy cho phép trình duyệt sử dụng micro rồi nói rõ ràng để bản ghi được tiếp nhận đầy đủ.', 'hello'],
@@ -408,7 +408,7 @@ const INTRO = {
 };
 // SPEC 09: grade-band wording (3–5 picture game, 9–11 certificate-style tasks).
 const INTRO_KIDS = {
-  U: ['Khởi động cùng tiếng Anh', 'Em hãy quan sát nội dung câu hỏi rồi chọn đáp án phù hợp, mỗi câu trả lời hoàn thành sẽ giúp em nhận thêm một ngôi sao.', 'hello'],
+  U: ['Khởi động cùng tiếng Anh', 'Em cùng Peri xem từng câu hỏi rồi chọn đáp án em thấy đúng nhất nhé, mỗi câu em hoàn thành sẽ được thêm một ngôi sao.', 'hello'],
   L: ['Nghe hiểu tiếng Anh', 'Em hãy bấm vào loa để nghe tối đa hai lần, sau đó chọn đáp án phù hợp với nội dung vừa nghe.', 'study'],
   R: ['Đọc hiểu đoạn văn ngắn', 'Em hãy đọc đoạn văn ngắn để tìm hiểu nội dung câu chuyện, sau đó chọn đáp án phù hợp cho câu hỏi.', 'study'],
   S: ['Nói', 'Em sẽ thực hiện hai lượt ghi âm, gồm đọc to một câu và nói một vài câu về chủ đề được giao. Em hãy cho phép trình duyệt sử dụng micro để bắt đầu ghi âm nhé.', 'hello'],
@@ -427,7 +427,7 @@ function renderTest() {
       h('div', { class: 'lesson-body intro slide-in' }, party ? confetti() : null, IDENTITY?.sectionArt ? IDENTITY.sectionArt(h, v.section, { celebrated: party }) : fox(party ? 'cheer' : img), party ? h('p', { class: 'party' }, `Em đã hoàn thành thêm một chặng và nhận được tổng cộng ⭐ ${T.stars} sao.`) : null,
         h('div', { class: 'qmeta', style: 'justify-content:center' }, `${SK[v.section].icon} Phần ${idx + 1}/${v.sections.length}`),
         h('h2', {}, title), h('p', {}, desc), v.band === '9-11' ? h('p', { class: 'small muted' }, '🎓 ' + CERT_NOTE) : null,
-        footBar(h('span', { class: 'muted small' }, `${sec.max ? `Phần này có tối đa ${sec.max} câu hỏi và ` : 'Phần này có '}${v.minutes} phút làm bài, đồng hồ chỉ bắt đầu chạy khi em bấm "Bắt đầu phần này".`),
+        footBar(h('span', { class: 'muted small' }, `${sec.max ? `Phần này có tối đa ${sec.max} câu hỏi trong ${v.minutes} phút` : `Phần này kéo dài ${v.minutes} phút`}. Em cứ đọc thong thả, đồng hồ chỉ chạy khi em bấm "Bắt đầu phần này" nhé.`),
           h('button', { class: 'btn-lg btn-block', id: 'start-section', onclick: (e) => startSection(v.section, e.currentTarget) }, 'Bắt đầu phần này')))));
   }
   if (['U', 'L', 'R'].includes(v.section)) return renderMcq();
@@ -495,11 +495,13 @@ function renderMcq() {
 /** SPEC 12: pressing "Bắt đầu đánh giá" is the confirmation; marketing opt-in is separate and unchecked by default. */
 // Microphone check on the last declaration step. It never blocks the test, the speaking part can still be skipped.
 const MIC_TEXT = {
-  ok: 'Micro hoạt động bình thường, phần Nói có thể ghi âm ngay.',
-  quiet: 'Micro đã sẵn sàng nhưng chưa nghe thấy âm thanh. Hãy nói thử vài từ rồi kiểm tra lại, hoặc chọn đúng micro trong cài đặt của thiết bị.',
-  blocked: 'Trình duyệt đang chặn micro. Hãy bấm vào biểu tượng ổ khóa cạnh thanh địa chỉ, chọn cho phép micro rồi kiểm tra lại. Vẫn có thể làm bài và bỏ qua phần Nói.',
-  missing: 'Thiết bị chưa có micro hoặc micro chưa được kết nối. Hãy cắm micro hoặc tai nghe rồi kiểm tra lại. Vẫn có thể làm bài và bỏ qua phần Nói.',
-  unsupported: 'Trình duyệt này chưa hỗ trợ ghi âm. Hãy mở bằng Chrome hoặc Safari phiên bản mới để làm phần Nói.',
+  idle: 'Em thử nói vài từ vào micro để kiểm tra trước khi làm bài, như vậy phần Nói sẽ ghi âm được ngay khi đến lượt.',
+  checking: 'Peri đang lắng nghe, em hãy nói thử vài từ trong khoảng ba giây nhé.',
+  ok: 'Micro của em hoạt động tốt, nên phần Nói sẽ ghi âm được ngay khi đến lượt.',
+  quiet: 'Micro đã được kết nối nhưng Peri chưa nghe thấy tiếng, em hãy nói to hơn một chút rồi kiểm tra lại, hoặc chọn đúng micro trong phần cài đặt của thiết bị nhé.',
+  blocked: 'Trình duyệt đang chặn quyền dùng micro, em hãy bấm vào biểu tượng ổ khóa cạnh thanh địa chỉ, chọn cho phép micro rồi kiểm tra lại. Nếu chưa được, em vẫn làm bài bình thường và có thể bỏ qua phần Nói.',
+  missing: 'Thiết bị chưa nhận được micro, em hãy cắm micro hoặc tai nghe rồi kiểm tra lại. Nếu chưa được, em vẫn làm bài bình thường và có thể bỏ qua phần Nói.',
+  unsupported: 'Trình duyệt này chưa hỗ trợ ghi âm, em hãy mở bằng Chrome hoặc Safari bản mới để làm phần Nói nhé.',
 };
 function micCheck(f) {
   const box = h('div', { class: 'card mic-check', id: 'mic-check' });
@@ -507,7 +509,7 @@ function micCheck(f) {
   const status = h('p', { class: 'small', id: 'mic-status', role: 'status', 'aria-live': 'polite' });
   const button = h('button', { type: 'button', class: 'btn-blue small', id: 'mic-test' });
   const show = () => {
-    status.textContent = f.mic === 'checking' ? 'Đang kiểm tra micro, hãy nói thử vài từ trong vài giây.' : (MIC_TEXT[f.mic] || 'Kiểm tra micro trước khi làm bài để phần Nói ghi âm được ngay.');
+    status.textContent = MIC_TEXT[f.mic] || MIC_TEXT.idle;
     status.className = 'small' + (f.mic === 'ok' ? ' mic-ok' : ['blocked', 'missing', 'unsupported', 'quiet'].includes(f.mic) ? ' mic-warn' : '');
     button.disabled = f.mic === 'checking';
     button.textContent = f.mic === 'idle' ? 'Kiểm tra micro' : f.mic === 'checking' ? 'Đang kiểm tra' : 'Kiểm tra lại';
