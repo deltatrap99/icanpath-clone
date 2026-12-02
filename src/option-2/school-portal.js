@@ -194,13 +194,24 @@
     const message = h('p', { class: 'school-teacher-message', role: 'alert', hidden: true });
     const show = text => { message.hidden = false; message.textContent = text; };
     const run = action => { try { const outcome = action(); if (outcome?.password) credentialNotice = { username: outcome.account.username, password: outcome.password }; onRoute(); } catch (cause) { show(cause.message); } };
+    // The new login is shown once. One button copies the user name, the password and the sign-in page together.
+    const loginPage = new URL('#/school-portal', location.href).href;
+    const credentialText = () => `Tên đăng nhập: ${credentialNotice.username}\nMật khẩu: ${credentialNotice.password}\nTrang đăng nhập: ${loginPage}`;
+    const copied = h('p', { class: 'school-credential-copied', role: 'status', 'aria-live': 'polite', hidden: true });
+    const copyCredentials = async () => {
+      try { await navigator.clipboard.writeText(credentialText()); copied.textContent = `Đã sao chép tên đăng nhập và mật khẩu của ${credentialNotice.username}, thầy cô có thể dán vào tin nhắn gửi giáo viên.`; }
+      catch { const range = document.createRange(); range.selectNodeContents(document.querySelector('.school-credential-fields')); getSelection().removeAllRanges(); getSelection().addRange(range); copied.textContent = 'Trình duyệt chưa cho sao chép tự động, thầy cô hãy nhấn Ctrl+C (hoặc Cmd+C trên máy Mac) để sao chép phần đang được chọn.'; }
+      copied.hidden = false;
+    };
+    const field = (label, value, extra) => h('div', { class: 'school-credential-field' }, h('span', { class: 'school-credential-label' }, label), h('code', { class: extra || '' }, value));
     const notice = credentialNotice ? h('section', { class: 'school-panel school-credential-notice', role: 'status', 'aria-labelledby': 'school-credential-title' },
-      h('h2', { id: 'school-credential-title' }, 'Thông tin đăng nhập mới'),
-      h('p', {}, `Mật khẩu của ${credentialNotice.username} chỉ hiện một lần. Thầy cô hãy sao chép và gửi riêng cho giáo viên, vì hệ thống không thể xem lại mật khẩu này.`),
-      h('p', { class: 'school-credential-line' }, h('span', {}, 'Tên đăng nhập '), h('code', {}, credentialNotice.username), h('span', {}, ' Mật khẩu '), h('code', { class: 'school-credential-password' }, credentialNotice.password)),
+      h('h2', { id: 'school-credential-title' }, `Đã cấp tài khoản ${credentialNotice.username}`),
+      h('p', { class: 'school-credential-help' }, 'Mật khẩu chỉ hiện một lần vì hệ thống không lưu để xem lại, thầy cô hãy sao chép và gửi riêng cho giáo viên trước khi đóng thông báo này.'),
+      h('div', { class: 'school-credential-fields' }, field('Tên đăng nhập', credentialNotice.username), field('Mật khẩu', credentialNotice.password, 'school-credential-password')),
       h('div', { class: 'school-credential-actions' },
-        h('button', { type: 'button', class: 'btn2 small', onclick: event => { const text = credentialNotice.password; (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => { event.target.textContent = 'Đã sao chép'; }, () => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.school-credential-password')); getSelection().removeAllRanges(); getSelection().addRange(range); event.target.textContent = 'Hãy nhấn Ctrl+C để sao chép'; }); } }, 'Sao chép mật khẩu'),
-        h('button', { type: 'button', class: 'btn small', onclick: () => { credentialNotice = null; onRoute(); } }, 'Đã lưu lại'))) : null;
+        h('button', { type: 'button', class: 'btn', id: 'copy-credentials', onclick: copyCredentials }, 'Sao chép tên đăng nhập và mật khẩu'),
+        h('button', { type: 'button', class: 'btn2', onclick: () => { credentialNotice = null; onRoute(); } }, 'Đã gửi cho giáo viên, đóng thông báo')),
+      copied) : null;
     const rows = service_.teacherAccounts().map(teacher => {
       const editor = h('div', { class: 'school-teacher-editor', hidden: true }, classChoices(h, classes, teacher.classes, 'edit-' + teacher.username),
         h('button', { type: 'button', class: 'btn small', onclick: () => run(() => service_.updateTeacherClasses(teacher.username, pickedClasses(editor))) }, 'Lưu lớp phụ trách'));
@@ -257,6 +268,36 @@
       h('div', {}, h('label', { for: grade.id }, 'Khối học'), grade),
       h('div', {}, h('label', { for: classroom.id }, 'Lớp học'), classroom),
       skillField, h('a', { class: 'btn btn2 school-reset', href: href() }, 'Về toàn trường'));
+  }
+  // Export of the report on screen, as a PDF through the print dialog or as one HTML file that opens on its own.
+  function reportHtml(root, title) {
+    const copy = root.cloneNode(true);
+    copy.querySelectorAll('script,select,input,dialog,[role=dialog],.noprint,.school-dashboard-account,.school-filter-panel,.school-search-field,.school-pager,.school-export-bar').forEach(node => node.remove());
+    // Chart columns and names are buttons on screen, in the file they stay as plain blocks with the same look.
+    copy.querySelectorAll('button').forEach(button => { const block = document.createElement('div'); block.className = button.className; block.innerHTML = button.innerHTML; button.replaceWith(block); });
+    copy.querySelectorAll('a').forEach(link => { const text = document.createElement('span'); text.innerHTML = link.innerHTML; link.replaceWith(text); });
+    copy.querySelectorAll('[href],[onclick]').forEach(node => { node.removeAttribute('href'); node.removeAttribute('onclick'); });
+    const css = [...document.styleSheets].map(sheet => { try { return [...sheet.cssRules].map(rule => rule.cssText).join('\n'); } catch { return ''; } }).join('\n');
+    const escape = text => String(text).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    return `<!doctype html>\n<html lang="vi" class="${escape(document.documentElement.className)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="${escape(location.origin + '/')}"><title>${escape(title)}</title><style>${css}\nbody{margin:0}main{max-width:1100px;margin:0 auto;padding:24px 16px}</style></head><body class="${escape(document.body.className)}"><main>${copy.outerHTML}</main></body></html>`;
+  }
+  function exportBar(h, scope, name) {
+    const status = h('p', { class: 'small', role: 'status', 'aria-live': 'polite', hidden: true });
+    const saveHtml = () => {
+      const root = document.querySelector('.school-dashboard');
+      if (!root) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      const url = URL.createObjectURL(new Blob([reportHtml(root, `${name}, ${scope.label}`)], { type: 'text/html;charset=utf-8' }));
+      const link = document.createElement('a'); link.href = url; link.download = `bao-cao-${(scope.class_name || (scope.grade ? 'khoi-' + scope.grade : 'toan-truong')).toLowerCase()}-${stamp}.html`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = 'Đã tạo file HTML của báo cáo, thầy cô có thể mở bằng trình duyệt hoặc gửi cho đồng nghiệp.'; status.hidden = false;
+    };
+    return h('section', { class: 'school-export-bar noprint', 'aria-label': 'Xuất báo cáo' },
+      h('div', {}, h('b', {}, 'Xuất báo cáo'), h('p', { class: 'small' }, `Báo cáo được xuất theo phạm vi đang chọn, hiện là ${scope.label.toLowerCase()}.`)),
+      h('div', { class: 'school-teacher-actions' },
+        h('button', { type: 'button', class: 'btn2', id: 'export-pdf', onclick: () => window.print() }, 'Xuất PDF'),
+        h('button', { type: 'button', class: 'btn2', id: 'export-html', onclick: saveHtml }, 'Tải file HTML')),
+      status);
   }
   function render({ h, mount, query, onRoute, registerCleanup }) {
     const viewer = service().session();
@@ -316,6 +357,7 @@
         teacher ? null : h('a', { href: href({ view: 'teachers' }) }, 'Tài khoản giáo viên'),
         teacher || !report.classrooms.length ? null : h('a', { href: href({ grade: Number(report.classrooms[0].slice(0, 2)) || '', class_name: report.classrooms[0] }) }, 'Xem nhanh lớp ' + report.classrooms[0], window.ICanIdentity.icon('arrow', 17))),
       filters(h, report, teacher, setScope, viewer),
+      exportBar(h, scope, report.school.name),
       teacher ? null : h('div', { class: 'school-scope-heading', 'aria-live': 'polite' }, h('h2', {}, scope.label), h('p', {}, `Phạm vi này có ${report.summary.total} học sinh thuộc ${report.summary.classes} lớp, đang xem kết quả ${service().skills[scope.skill].toLowerCase()}.`)),
       window.ICanSchoolCharts.metrics(h, report), h('div', { class: 'school-charts-grid' }, chart.node, window.ICanSchoolCharts.histogram(h, report)),
       window.ICanSchoolInsights.render(h, report, { onSelect: key => setScope({ skill: key, focus: 'skills' }), onError: openError, selectedError: errorId, roster: errorData ? window.ICanSchoolErrorStudents.create(h, errorData, query) : null }),

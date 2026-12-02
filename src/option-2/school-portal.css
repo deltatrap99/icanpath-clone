@@ -171,14 +171,14 @@
   margin-top: 1rem;
   border-collapse: collapse;
   color: var(--ink-strong);
-  font-size: .9rem;
+  font-size: 1rem;
   text-align: left;
 }
 .identity-option2 .school-teacher-table th,
 .identity-option2 .school-teacher-table td {
-  padding: .5rem 1rem;
+  padding: .9rem 1rem;
   border-bottom: 1px solid var(--line);
-  vertical-align: top;
+  vertical-align: middle;
   line-height: 1.5;
 }
 .identity-option2 .school-teacher-table thead th {
@@ -187,14 +187,14 @@
   background: var(--identity-powder);
   font-weight: 800;
 }
-.identity-option2 .school-teacher-table tbody th,
-.identity-option2 .school-teacher-table tbody td:nth-child(2) { padding-top: 1.15rem; }
 .identity-option2 .school-teacher-table tbody tr:last-child > * { border-bottom: 0; }
 .identity-option2 .school-teacher-table code {
   display: inline-block;
   background: #eff5fd;
-  border-radius: 6px;
-  padding: .15rem .35rem;
+  border-radius: 8px;
+  padding: .25rem .6rem;
+  font-size: 1.05rem;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 @media (max-width: 600px) {
@@ -223,10 +223,16 @@
 .identity-option2 .school-teacher-form button[type=submit] { justify-self: start; }
 .identity-option2 .school-field-label { font-weight: 700; color: var(--ink-strong); }
 .identity-option2 .school-teacher-message { margin: 0 0 1rem; padding: .7rem 1rem; border-radius: 12px; background: #FFF1F0; color: #9B2C2C; font-weight: 600; }
-.identity-option2 .school-credential-notice { border-color: #B7E4C7; background: #F2FBF5; margin-bottom: 1.25rem; }
-.identity-option2 .school-credential-line { display: flex; flex-wrap: wrap; gap: .4rem .75rem; align-items: center; }
-.identity-option2 .school-credential-line code { font-size: 1.05rem; padding: .25rem .6rem; background: #fff; border: 1px solid #B7E4C7; border-radius: 8px; user-select: all; }
-.identity-option2 .school-credential-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .5rem; }
+.identity-option2 .school-credential-notice { border-color: #8FD3A8; background: #F2FBF5; margin-bottom: 1.25rem; display: grid; gap: 1rem; }
+.identity-option2 .school-credential-notice h2 { margin: 0; font-size: 1.35rem; color: var(--ink-strong); }
+.identity-option2 .school-credential-help { margin: 0; max-width: 46rem; line-height: 1.6; color: var(--ink); }
+.identity-option2 .school-credential-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .85rem; max-width: 40rem; }
+.identity-option2 .school-credential-field { display: grid; gap: .35rem; padding: .85rem 1rem; background: #fff; border: 1px solid #B7E4C7; border-radius: 14px; }
+.identity-option2 .school-credential-label { font-size: .8rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.identity-option2 .school-credential-field code { font-size: 1.3rem; font-weight: 800; letter-spacing: .03em; color: var(--ink-strong); background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; overflow-wrap: anywhere; user-select: all; }
+.identity-option2 .school-credential-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.identity-option2 .school-credential-copied { margin: 0; padding: .65rem 1rem; border-radius: 12px; background: #fff; border: 1px solid #B7E4C7; color: #1D6B3C; font-weight: 600; line-height: 1.5; }
+.identity-option2 .school-credential-copied[hidden] { display: none; }
 @media (max-width: 640px) { .identity-option2 .school-teacher-table td:last-child { min-width: 11rem; } }
 .identity-option2 .school-teacher-editor[hidden], .identity-option2 .school-teacher-message[hidden] { display: none; }
 .identity-option2 .school-teacher-results-heading p { margin: .35rem 0 0; font-size: 1rem; color: var(--muted); font-weight: 500; }
@@ -243,3 +249,9 @@
 .school-public-links li{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .school-public-links li b{min-width:90px}
 .school-campaign-detail .student-filter{margin:14px 0}
+
+/* Export of the report. */
+.identity-option2 .school-export-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .85rem 1.25rem; margin: 0 0 1.25rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.identity-option2 .school-export-bar p { margin: .2rem 0 0; }
+.identity-option2 .school-export-bar p[hidden] { display: none; }
+.identity-option2 .school-export-bar > p { flex-basis: 100%; color: #1D6B3C; font-weight: 600; }
