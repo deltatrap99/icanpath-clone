@@ -1154,7 +1154,7 @@ async function schoolPage(token) {
     statTable(d[tab], tab === 'by_grade' ? 'Khối' : tab === 'by_class' ? 'Lớp' : 'Đợt'));
   drawTab();
   mount(
-    h('section', { class: 'card hero page-hero' }, h('div', {}, h('div', { class: 'qmeta' }, `Báo cáo nhà trường, ${d.school.id}`), h('h1', { style: 'margin:.2em 0' }, d.school.name), h('p', { class: 'muted', style: 'margin:0' }, 'Báo cáo tổng hợp kết quả tiếng Anh của nhà trường, giúp theo dõi năng lực học sinh mà không hiển thị họ tên cá nhân.')), fox('hello')),
+    h('section', { class: 'card hero page-hero' }, h('div', {}, h('div', { class: 'qmeta' }, d.scope_class ? `Báo cáo lớp ${d.scope_class}` : `Báo cáo nhà trường, ${d.school.id}`), h('h1', { style: 'margin:.2em 0' }, d.scope_class ? `${d.school.name}, lớp ${d.scope_class}` : d.school.name), h('p', { class: 'muted', style: 'margin:0' }, d.scope_class ? 'Báo cáo tổng hợp kết quả tiếng Anh của lớp, giúp theo dõi năng lực học sinh mà không hiển thị họ tên cá nhân.' : 'Báo cáo tổng hợp kết quả tiếng Anh của nhà trường, giúp theo dõi năng lực học sinh mà không hiển thị họ tên cá nhân.')), fox('hello')),
     h('div', { class: 'grid g4' },
       statTile('Tham gia', h('span', { class: 'kpi' }, s.participants), 'var(--blue)'),
       statTile('Hoàn thành', h('span', { class: 'kpi' }, s.completed), 'var(--green)'),
@@ -1523,6 +1523,34 @@ async function staffSchools(body, me) {
           h('div', { class: 'row', style: 'justify-content:flex-end' }, h('a', { class: 'btn btn2 small', href: `#/staff/campaigns?school=${s.id}` }, 'Đợt KT'), h('button', { class: 'btn-ghost small', onclick: () => reportLink(s.id) }, 'Link báo cáo'),
             isAdmin ? h('button', { class: 'btn-ghost small', onclick: () => editSchool(s) }, 'Sửa thông tin') : null, isAdmin ? h('button', { class: 'btn-bad small', onclick: () => remove(s) }, 'Xóa') : null)])) : emptyState('Danh sách hiện chưa có trường học nào, bạn có thể thêm thông tin trường bằng biểu mẫu phía trên.')));
 }
+// Campaign list with a school filter and a status filter. Every row opens the campaign, not only the date.
+const todayLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const CAMPAIGN_STATE = { open: ['Đang mở', 'ok'], upcoming: ['Chưa bắt đầu', 'warn'], ended: ['Đã kết thúc', 'gray'], closed: ['Đã đóng', 'gray'] };
+function campaignState(c) {
+  if (c.status !== 'open') return 'closed';
+  const day = todayLocal(), start = c.start_date || c.test_date, end = c.end_date || '';
+  return end && day < start ? 'upcoming' : end && day > end ? 'ended' : 'open';
+}
+function campaignListCard(campaigns, schools) {
+  const f = { school: '', status: '' };
+  const box = h('div'), count = h('p', { class: 'small muted', id: 'campaign-count', 'aria-live': 'polite' });
+  const draw = () => {
+    const list = campaigns.filter((c) => (!f.school || c.school_id === f.school) && (!f.status || campaignState(c) === f.status));
+    count.textContent = `Hiển thị ${list.length} / ${campaigns.length} đợt kiểm tra`;
+    if (!list.length) return box.replaceChildren(emptyState(campaigns.length ? 'Không có đợt kiểm tra nào khớp bộ lọc, bạn hãy chọn lại trường hoặc trạng thái.' : 'Danh sách hiện chưa có đợt kiểm tra nào, bạn có thể tạo đợt mới bằng biểu mẫu phía trên.'));
+    const table = tbl(['Thời gian', 'Trường', 'Khối / lớp', 'Giáo viên', 'Mã tham gia', 'HS / hoàn thành', 'Trạng thái', ''],
+      list.map((c) => { const [label, tone] = CAMPAIGN_STATE[campaignState(c)]; return [h('a', { href: '#/staff/campaigns/' + c.id }, periodLabel(c)), c.school_name, (c.classes || []).length ? `Khối ${c.grades.join(', ')}: ${c.classes.join(', ')}` : c.grades.join(', '), c.teacher || 'Chưa gắn', h('code', { style: 'font-size:17px;white-space:nowrap' }, c.join_code), `${c.students} / ${c.completed}`, h('span', { class: 'badge ' + tone }, label), h('a', { class: 'btn btn2 small', href: '#/staff/campaigns/' + c.id }, 'Chi tiết')]; }));
+    [...table.querySelectorAll('tbody tr')].forEach((row, index) => { row.classList.add('row-link'); row.addEventListener('click', (event) => { if (!event.target.closest('a,button')) location.hash = '#/staff/campaigns/' + list[index].id; }); });
+    box.replaceChildren(table);
+  };
+  const school = h('select', { id: 'campaign-filter-school', onchange: (e) => { f.school = e.target.value; draw(); } }, h('option', { value: '' }, 'Tất cả trường'), schools.map((s) => h('option', { value: s.id }, s.name)));
+  const status = h('select', { id: 'campaign-filter-status', onchange: (e) => { f.status = e.target.value; draw(); } }, [['', 'Mọi trạng thái'], ['open', 'Đang mở'], ['upcoming', 'Chưa bắt đầu'], ['ended', 'Đã kết thúc'], ['closed', 'Đã đóng']].map(([value, label]) => h('option', { value }, label)));
+  const reset = h('button', { type: 'button', class: 'btn2 small', id: 'campaign-filter-reset', onclick: () => { f.school = ''; f.status = ''; school.value = ''; status.value = ''; draw(); } }, 'Xóa bộ lọc');
+  draw();
+  return h('div', { class: 'card', id: 'campaign-list' }, h('h2', {}, 'Các đợt kiểm tra'),
+    h('div', { class: 'student-filter campaign-filter', role: 'search' }, h('div', {}, h('label', { for: 'campaign-filter-school' }, 'Trường'), school), h('div', {}, h('label', { for: 'campaign-filter-status' }, 'Trạng thái'), status), reset),
+    count, box);
+}
 async function staffCampaigns(body) {
   const sid = new URLSearchParams(location.hash.split('?')[1] || '').get('school');
   const [{ data: cs }, { data: sc }] = await Promise.all([api('/api/staff/campaigns' + (sid ? '?school_id=' + encodeURIComponent(sid) : '')), api('/api/staff/schools')]);
@@ -1567,9 +1595,7 @@ async function staffCampaigns(body) {
       h('div', { style: 'margin-top:12px' }, teacherBox), h('div', { style: 'margin-top:12px' }, classBox),
       h('p', { class: 'small muted' }, 'Học sinh chỉ vào được đợt trong khoảng từ ngày đến ngày đã chọn, và chỉ chọn được các lớp thuộc đợt này.'),
       h('p', { style: 'margin-top:16px' }, h('button', { id: 'campaign-create', onclick: create }, '＋ Tạo đợt kiểm tra'))),
-    h('div', { class: 'card' }, h('h2', {}, 'Các đợt kiểm tra'),
-      cs.campaigns.length ? tbl(['Thời gian', 'Trường', 'Khối / lớp', 'Giáo viên', 'Mã tham gia', 'HS / hoàn thành', 'Trạng thái'],
-        cs.campaigns.map((c) => [h('a', { href: '#/staff/campaigns/' + c.id }, periodLabel(c)), c.school_name, (c.classes || []).length ? `Khối ${c.grades.join(', ')}: ${c.classes.join(', ')}` : c.grades.join(', '), c.teacher || 'Chưa gắn', h('code', { style: 'font-size:17px' }, c.join_code), `${c.students} / ${c.completed}`, h('span', { class: 'badge ' + (c.status === 'open' ? 'ok' : 'gray') }, c.status === 'open' ? 'Đang mở' : 'Đã đóng')])) : emptyState('Danh sách hiện chưa có đợt kiểm tra nào, bạn có thể tạo đợt mới bằng biểu mẫu phía trên.')));
+    campaignListCard(cs.campaigns, sc.schools));
   try { await loadSchool(); } catch (e) { toast(e.message); }
 }
 async function staffCampaign(body, id, me) {
@@ -1588,19 +1614,31 @@ async function staffCampaign(body, id, me) {
     const v = await askDialog({ title: 'Xóa đợt kiểm tra', message: `Đợt ${c.id} cùng ${data.students.length} học sinh và kết quả sẽ bị xóa, thao tác này không thể khôi phục.`, field: { label: `Nhập đúng mã ${c.id} để xác nhận` }, confirmLabel: 'Xóa đợt', danger: true }); if (v == null) return;
     try { await api('/api/admin/campaigns/' + c.id, { method: 'DELETE', body: { confirm: v.trim() } }); toast('Đợt kiểm tra cùng dữ liệu liên quan đã được xóa khỏi hệ thống.'); location.hash = '#/staff/campaigns'; } catch (e) { toast(e.message); }
   };
+  // Search and filter of the student list: by name, phone number, class and status.
+  const sf = { q: '', status: '', class_name: '' };
+  const studentBox = h('div'), studentCount = h('p', { class: 'small muted', id: 'student-count', 'aria-live': 'polite' });
+  const classNames = [...new Set(data.students.map((x) => x.class_name).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'vi', { numeric: true }));
+  const drawStudents = () => {
+    const list = window.ICanStudentFilter.filter(data.students, sf);
+    studentCount.textContent = window.ICanStudentFilter.active(sf) ? `Hiển thị ${list.length} / ${data.students.length} học sinh` : `${data.students.length} học sinh`;
+    if (!list.length) return studentBox.replaceChildren(emptyState(data.students.length ? 'Không có học sinh nào khớp bộ lọc, bạn hãy đổi từ khóa hoặc bấm Xóa bộ lọc.' : 'Đợt kiểm tra hiện chưa có học sinh tham gia, bạn hãy gửi mã tham gia hoặc mã QR ở trên để học sinh bắt đầu làm bài.'));
+    studentBox.replaceChildren(tbl(['Họ tên', 'Lớp', 'SĐT phụ huynh', 'Trạng thái', 'Kết quả', 'Độ tin cậy', 'Tham gia', ''], list.map((s) => {
+      const cell = h('div', {});
+      if (s.status === 'completed') cell.append(h('button', { class: 'btn-ghost small', onclick: () => resultLink(s.session_id, cell) }, 'Link/QR kết quả'));
+      return [h('b', {}, s.full_name), s.class_name || s.grade, s.contact_phone || 'Chưa có dữ liệu', s.status === 'completed' ? h('span', { class: 'badge ok' }, 'Hoàn thành') : h('span', { class: 'badge warn' }, `Đang làm (${s.section || 'Chưa có dữ liệu'})`),
+        s.cefr_overall ? (s.confidence_level === 'low' ? h('span', {}, s.cefr_overall, h('span', { class: 'small muted' }, ' (tham khảo, chưa đủ tin cậy)')) : s.cefr_overall) : 'Chưa có dữ liệu',
+        confidenceCell(s), s.engagement_score != null ? h('span', { class: 'small' }, `${s.engagement_score}/100`) : 'Chưa có dữ liệu', cell];
+    })));
+  };
+  const filterBar = window.ICanStudentFilter.bar(h, { classes: classNames, state: sf, onChange: drawStudents });
+  drawStudents();
   body.replaceChildren(
     h('div', { class: 'card' }, h('div', { class: 'row spread' }, h('div', {}, h('h2', { style: 'margin:0' }, `${c.school_name}, ${periodLabel(c)}`), h('div', { class: 'muted small' }, `Khối ${c.grades.join(', ')}${(c.classes || []).length ? ', lớp ' + c.classes.join(', ') : ''}, GV: ${c.teacher || 'Chưa có dữ liệu'}, NV GE: ${c.ge_staff || 'Chưa có dữ liệu'}, ${c.id}`)),
       h('div', { class: 'row' }, h('button', { class: c.status === 'open' ? 'btn-bad' : 'btn-ok', onclick: toggle }, c.status === 'open' ? 'Đóng đợt' : 'Mở lại'), me.role === 'admin' ? h('button', { class: 'btn-ghost', onclick: remove }, '🗑 Xóa đợt') : null)),
       h('div', { class: 'row', style: 'margin-top:14px;gap:20px' }, qrNode(joinLink), h('div', { style: 'min-width:0' }, h('div', { class: 'qmeta' }, 'Mã tham gia'), h('div', { class: 'big-level', style: 'letter-spacing:6px' }, c.join_code), h('div', { class: 'small break' }, joinLink)))),
     h('div', { class: 'card' }, h('h2', {}, `Học sinh (${data.students.length})`),
       h('p', { class: 'small muted' }, 'Chỉ số độ tin cậy cho biết bài làm có đủ bằng chứng để đánh giá năng lực hay chưa, còn chỉ số tham gia phản ánh mức độ hoàn thành và tập trung của học sinh. Bạn có thể chọn "Chi tiết" để xem các thông tin giúp giải thích kết quả.'),
-      data.students.length ? tbl(['Họ tên', 'Lớp', 'SĐT phụ huynh', 'Trạng thái', 'Kết quả', 'Độ tin cậy', 'Tham gia', ''], data.students.map((s) => {
-        const cell = h('div', {});
-        if (s.status === 'completed') cell.append(h('button', { class: 'btn-ghost small', onclick: () => resultLink(s.session_id, cell) }, 'Link/QR kết quả'));
-        return [h('b', {}, s.full_name), s.class_name || s.grade, s.contact_phone || 'Chưa có dữ liệu', s.status === 'completed' ? h('span', { class: 'badge ok' }, 'Hoàn thành') : h('span', { class: 'badge warn' }, `Đang làm (${s.section || 'Chưa có dữ liệu'})`),
-          s.cefr_overall ? (s.confidence_level === 'low' ? h('span', {}, s.cefr_overall, h('span', { class: 'small muted' }, ' (tham khảo, chưa đủ tin cậy)')) : s.cefr_overall) : 'Chưa có dữ liệu',
-          confidenceCell(s), s.engagement_score != null ? h('span', { class: 'small' }, `${s.engagement_score}/100`) : 'Chưa có dữ liệu', cell];
-      })) : emptyState('Đợt kiểm tra hiện chưa có học sinh tham gia, bạn hãy gửi mã tham gia hoặc mã QR ở trên để học sinh bắt đầu làm bài.')),
+      filterBar, studentCount, studentBox),
     h('div', { class: 'card', id: 'consult-leads' }, h('h2', {}, `Đăng ký nhận tư vấn (${(data.consult_leads || []).length})`),
       (data.consult_leads || []).length ? tbl(['Học sinh', 'Lớp', 'Số điện thoại', 'Sản phẩm', 'Đăng ký lúc'], data.consult_leads.map((l) => [h('b', {}, l.student_name || 'Học sinh'), l.class_name || 'Chưa có dữ liệu', l.phone, l.product, new Date(l.created_at).toLocaleString('vi-VN')]))
         : emptyState('Chưa có phụ huynh hoặc học sinh nào đăng ký nhận tư vấn từ đợt này.')));

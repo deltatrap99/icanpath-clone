@@ -186,7 +186,7 @@ same(again2.summary, { classes_new: 1, classes_updated: 4, accounts_new: 0, acco
 assert(again2.accounts.every(item => item.password === undefined));
 same(again2.accounts.find(item => item.username === 'lan.import').classes, ['6A1', '6A2', '7B3']);
 
-// The school account sees the campaigns and join codes of its own school only, a teacher account sees none.
+// The school account sees the campaigns and join codes of its own school only, a teacher account sees the campaigns of the assigned classes.
 const own = (await call('/api/staff/campaigns', 'POST', { school_id: school2.id, start_date: today, end_date: iso(2), classes: ['6A1'], teacher_account: 'lan.import' })).campaign;
 const schoolLogin = await call('/api/admin/portal-accounts', 'POST', { school_id: school2.id, action: 'create', username: 'truong.import', role: 'school' });
 const portal = context.window.ICanSchoolService;
@@ -198,9 +198,69 @@ same(listed[0].classes, ['6A1']);
 assert.equal(listed[0].teacher, 'Cô Lan');
 assert(!listed.some(item => item.join_code === byTeacher.join_code), 'campaigns of another school stay hidden');
 portal.logout();
+
+// A teacher sees only the campaigns that include an assigned class, and only the students of those classes.
+const wide = (await call('/api/staff/campaigns', 'POST', { school_id: school2.id, start_date: today, end_date: iso(2), classes: ['6A1', '6A2', '7B1'] })).campaign;
+const joinAs = (code, name, grade, className, phone) => call('/api/sessions', 'POST', { join_code: code, full_name: name, grade, class_name: className, contact: { email: 'ph@example.com', phone } });
+const an = await joinAs(wide.join_code, 'Nguyễn Văn An', 6, '6A1', '0912 345 678');
+const binh = await joinAs(wide.join_code, 'Trần Thị Bình', 6, '6A2', '0987654321');
+const chi = await joinAs(wide.join_code, 'Lê Chi', 7, '7B1', '0369 111 222');
+const done = D.db.sessions[binh.session_token];
+done.status = 'completed'; done.section = 'done'; done.result_token = 'result-binh-test';
+D.db.results['result-binh-test'] = { student: done.student, overall: { theta: 3, cefr: 'B1' }, skills: Object.fromEntries(['L', 'R', 'S', 'W'].map(k => [k, { theta: 3 }])), confidence: { level: 'high', score: 90 }, improvements: [{ label_vi: 'Kỹ năng Viết' }], products: [{ id: 'practice', name: 'ICAN Practice / AI Tutor' }] };
+const filterApi = context.window.ICanStudentFilter || (vm.runInContext(readFileSync(new URL('../src/student-filter.js', import.meta.url), 'utf8'), context, { filename: 'student-filter.js' }), context.window.ICanStudentFilter);
 portal.login('lan.import', lanMade.password);
-assert.throws(() => portal.campaigns(), error => error.code === 'forbidden');
+const mineIds = portal.campaigns().map(item => item.id);
+assert(mineIds.includes(own.id) && mineIds.includes(wide.id), 'the teacher sees campaigns that include an assigned class');
+const teacherView = portal.campaign(wide.id);
+same(teacherView.students.map(item => item.full_name).sort(), ['Nguyễn Văn An', 'Trần Thị Bình'].sort(), 'a teacher does not see students of classes they do not teach, 7B1 belongs to Thầy Minh and is not assigned to Cô Lan');
+same(teacherView.classes, ['6A1', '6A2']);
+assert.throws(() => portal.campaign('khong-co'), error => error.code === 'campaign_not_found');
+// Result links: only for students of the scope who finished, and the same link every time.
+await assert.rejects(() => portal.resultLink(D.db.sessions[an.session_token].session_id || an.session_token), error => error.code === 'session_not_completed');
+const linkToken = await portal.resultLink(binh.session_token);
+assert.equal(linkToken, 'result-binh-test');
+assert.equal(await portal.resultLink(binh.session_token), linkToken, 'asking twice returns the same link');
+await assert.rejects(() => portal.resultLink(chi.session_token), error => error.code === 'forbidden');
+// Public report links: one for each assigned class, none for the whole school.
+const teacherLinks = portal.publicLinks();
+assert.equal(teacherLinks.school, null);
+same(teacherLinks.classes.map(item => item.class_name), ['6A1', '6A2', '7B3'], 'one link for each assigned class');
+assert.equal(portal.publicLinks().classes[0].token, teacherLinks.classes[0].token, 'public class links are not rotated');
 portal.logout();
+portal.login('truong.import', schoolLogin.password);
+const schoolView = portal.campaign(wide.id);
+assert.equal(schoolView.students.length, 3, 'the school account sees every class of the campaign');
+same(schoolView.classes, ['6A1', '6A2', '7B1']);
+const schoolLinks = portal.publicLinks();
+assert(schoolLinks.school && schoolLinks.school !== teacherLinks.classes[0].token, 'a school account gets the school link');
+await assert.rejects(() => portal.resultLink('khong-co'), error => error.code === 'forbidden');
+portal.logout();
+// A public class report only carries the students of that class.
+const classReport = (await D.request('/api/school-report', { headers: { 'x-report-token': teacherLinks.classes.find(item => item.class_name === '6A2').token } })).data;
+assert.equal(classReport.scope_class, '6A2');
+assert(JSON.stringify(classReport).includes('6A2') && !JSON.stringify(classReport).includes('Nguyễn Văn An'), 'the class report leaves out other classes and student names');
+await assert.rejects(() => D.request('/api/school-report', { headers: { 'x-report-token': 'khong-co' } }), error => error.code === 'report_not_found');
+
+// The student filter: name without accents, class, phone in any spelling and status, combined.
+const students = schoolView.students;
+const ids = query => filterApi.filter(students, query).map(item => item.full_name).sort();
+same(ids({ q: 'nguyen van' }), ['Nguyễn Văn An']);
+same(ids({ q: 'binh' }), ['Trần Thị Bình']);
+same(ids({ q: '6a2' }), ['Trần Thị Bình']);
+same(ids({ q: '0912345678' }), ['Nguyễn Văn An']);
+same(ids({ q: '+84 912.345.678' }), ['Nguyễn Văn An']);
+same(ids({ q: '0987' }), ['Trần Thị Bình']);
+same(ids({ status: 'completed' }), ['Trần Thị Bình']);
+same(ids({ status: 'active' }), ['Lê Chi', 'Nguyễn Văn An']);
+same(ids({ class_name: '7b1' }), ['Lê Chi']);
+same(ids({ q: 'binh', status: 'active' }), [], 'filters combine');
+same(ids({ q: 'zzz' }), []);
+assert.equal(ids({}).length, 3);
+assert.equal(filterApi.active({}), false);
+assert.equal(filterApi.active({ q: ' ', status: '' }), false);
+assert.equal(filterApi.active({ status: 'active' }), true);
+await call('/api/admin/campaigns/' + wide.id, 'DELETE', { confirm: wide.id });
 await call('/api/admin/campaigns/' + own.id, 'DELETE', { confirm: own.id });
 
 // A class used by a campaign cannot be removed until the campaign is gone.

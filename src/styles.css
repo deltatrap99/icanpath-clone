@@ -429,3 +429,11 @@ body .detail-dialog button.detail-option:hover,body .detail-dialog button.detail
 .mic-warn{color:var(--orange-t);font-weight:700}
 .form-dialog label{display:block;margin-top:10px;font-weight:700}.form-dialog .check-inline{display:flex}.form-dialog select{width:100%}
 .rtable td .btn-ghost.small,.rtable td .btn2.small,.rtable td .btn-bad.small{white-space:nowrap}
+
+/* Filters of the campaign list and of the student lists. */
+.student-filter{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) auto;gap:10px;align-items:end;margin:12px 0}
+.student-filter label{display:block;font-weight:700;font-size:14px;margin-bottom:4px}
+.student-filter input,.student-filter select{width:100%;margin:0}
+.campaign-filter{grid-template-columns:repeat(2,minmax(0,1fr)) auto}
+.row-link{cursor:pointer}.row-link:hover{background:var(--blue-l)}
+@media (max-width:720px){.student-filter,.campaign-filter{grid-template-columns:1fr}}

@@ -234,3 +234,12 @@
 /* Campaigns and join codes of the school. */
 .school-join-code{display:inline-block;font-size:18px;font-weight:800;letter-spacing:.08em;margin-bottom:6px}
 .school-teacher-table .badge.gray{background:var(--polar);color:var(--muted);border-color:var(--line)}
+
+/* Campaign detail: meta line, public links and the student list. */
+.school-campaign-row{cursor:pointer}.school-campaign-row:hover{background:#EEF4FF}
+.school-campaign-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:12px}
+.school-campaign-meta>div{display:grid;gap:4px}
+.school-public-links{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.school-public-links li{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.school-public-links li b{min-width:90px}
+.school-campaign-detail .student-filter{margin:14px 0}

@@ -416,6 +416,46 @@
     }).sort((a, b) => b.start_date.localeCompare(a.start_date));
   }
   D.portalCampaigns = portalCampaigns;
+  // Students of one campaign as the lists show them. classes = null means every class, otherwise only those classes (a teacher's scope).
+  function campaignStudents(campaignId, classes) {
+    const accounts = window.ICanPortalAccounts;
+    const allowed = classes ? new Set(classes.map((c) => accounts.classKey(c))) : null;
+    return uniqueStudents(rows().filter((r) => r.campaign_id === campaignId))
+      .filter((r) => !allowed || allowed.has(accounts.classKey(r.class_name || '')))
+      .map((r) => ({ session_id: r.session_id, student_id: r.student_id, full_name: r.full_name, class_name: r.class_name || '', grade: r.grade, phone: r.contact_phone || '', status: r.status === 'completed' ? 'completed' : 'active', section: r.section || null, cefr: r.cefr_overall || null }))
+      .sort((a, b) => String(a.class_name).localeCompare(String(b.class_name), 'vi', { numeric: true }) || String(a.full_name).localeCompare(String(b.full_name), 'vi'));
+  }
+  D.campaignStudents = campaignStudents;
+  // The public result link of one student. It is made once and reused, never rotated.
+  async function resultLinkFor(sessionId, actor) {
+    const session = sessionFor(sessionId);
+    if (!session) return fail(404, 'Không tìm thấy bài làm.', 'session_not_found');
+    if (session.status !== 'completed') return fail(409, 'Học sinh chưa hoàn thành bài kiểm tra.', 'session_not_completed');
+    if (!session.result_token || !db().results[session.result_token]) {
+      if (!session.result_token) session.result_token = D.uid('result');
+      const made = await D.makeResult(session);
+      const result = made?.result || made;
+      if (result && !db().results[session.result_token]) db().results[session.result_token] = result;
+      if (!db().results[session.result_token]) return fail(409, 'Chưa tạo được báo cáo.', 'result_not_ready');
+    }
+    audit('result_link', session.student?.student_id || sessionId, { by: actor || undefined });
+    D.save();
+    return session.result_token;
+  }
+  D.resultLinkFor = resultLinkFor;
+  // Public aggregate report link of a school, or of one class of it. Made once, never rotated by asking for it again.
+  function publicReportToken(schoolId, className) {
+    const accounts = window.ICanPortalAccounts;
+    const school = getSchool(schoolId);
+    if (!className) { if (!school.report_token) { school.report_token = D.uid('school-report'); D.save(); } return school.report_token; }
+    const known = (school.classes || []).map((c) => c.name).concat(portalCohort(schoolId)?.classes || []).find((n) => accounts.classKey(n) === accounts.classKey(className));
+    if (!known) return fail(404, 'Trường chưa có lớp này.', 'class_not_found');
+    school.class_report_tokens = school.class_report_tokens || {};
+    const key = accounts.classKey(known);
+    if (!school.class_report_tokens[key]) { school.class_report_tokens[key] = { class_name: known, token: D.uid('class-report') }; D.save(); }
+    return school.class_report_tokens[key].token;
+  }
+  D.publicReportToken = publicReportToken;
   function schoolsCsv() {
     initCollections(); auth(false);
     const all = rows();
@@ -539,9 +579,15 @@
     if (route === '/api/staff/logout' && method === 'POST') { db().me = null; D.save(); return D.ok({ logged_out: true }); }
     if (route === '/api/school-report' && method === 'GET') {
       const token = getHeader(options, 'x-report-token');
-      const school = token && db().schools.find((s) => s.report_token === token);
+      let school = token && db().schools.find((s) => s.report_token === token);
+      let onlyClass = null;
+      if (!school && token) {
+        school = db().schools.find((s) => Object.values(s.class_report_tokens || {}).some((entry) => entry.token === token));
+        if (school) onlyClass = Object.values(school.class_report_tokens).find((entry) => entry.token === token).class_name;
+      }
       if (!school) return fail(404, 'Link báo cáo không hợp lệ hoặc đã được cấp lại.', 'report_not_found');
-      const items = rows().filter((r) => r.school_id === school.id);
+      const accounts = window.ICanPortalAccounts;
+      const items = rows().filter((r) => r.school_id === school.id && (!onlyClass || accounts.classKey(r.class_name || '') === accounts.classKey(onlyClass)));
       const weak = new Map();
       for (const row of uniqueStudents(items).filter((r) => r.status === 'completed')) {
         const labels = new Set((row._result?.improvements || []).map((x) => x.label_vi).filter(Boolean));
@@ -552,7 +598,7 @@
         labels.forEach((label) => weak.set(label, (weak.get(label) || 0) + 1));
       }
       const denominator = summarize(items).completed || 1;
-      return D.ok({ school: { id: school.id, name: school.name }, summary: summarize(items), by_grade: groups(items, (r) => r.grade), by_class: groups(items, (r) => r.class_name), by_campaign: groups(items, (r) => { const c = db().campaigns.find((x) => x.id === r.campaign_id); return c ? c.name || c.test_date : r.test_date; }), weak_competencies: [...weak].map(([label_vi, students]) => ({ label_vi, students, share: students / denominator })).sort((a, b) => b.students - a.students), note_vi: 'Báo cáo được tổng hợp từ dữ liệu trên thiết bị này. Mức CEFR mang tính tham chiếu và chưa được hiệu chuẩn.' });
+      return D.ok({ school: { id: school.id, name: school.name }, scope_class: onlyClass, summary: summarize(items), by_grade: groups(items, (r) => r.grade), by_class: groups(items, (r) => r.class_name), by_campaign: groups(items, (r) => { const c = db().campaigns.find((x) => x.id === r.campaign_id); return c ? c.name || c.test_date : r.test_date; }), weak_competencies: [...weak].map(([label_vi, students]) => ({ label_vi, students, share: students / denominator })).sort((a, b) => b.students - a.students), note_vi: 'Báo cáo được tổng hợp từ dữ liệu trên thiết bị này. Mức CEFR mang tính tham chiếu và chưa được hiệu chuẩn.' });
     }
     if (!route.startsWith('/api/staff/') && !route.startsWith('/api/admin/')) return undefined;
     const me = auth(route.startsWith('/api/admin/'));
@@ -621,20 +667,7 @@
       const all = rows(); return D.ok({ campaign: campaignView(campaign, all), students: all.filter((r) => r.campaign_id === campaign.id).map(tableRow), consult_leads: (db().consult_leads || []).filter((l) => l.campaign_id === campaign.id).sort((x, y) => y.created_at - x.created_at).map(({ result_token, ...lead }) => lead) });
     }
     parts = match(/^\/api\/staff\/sessions\/([^/]+)\/result-link$/);
-    if (parts && method === 'POST') {
-      const session = sessionFor(decodeURIComponent(parts[1]));
-      if (!session) return fail(404, 'Không tìm thấy bài làm.', 'session_not_found');
-      if (session.status !== 'completed') return fail(409, 'Học sinh chưa hoàn thành bài kiểm tra.', 'session_not_completed');
-      if (!session.result_token || !db().results[session.result_token]) {
-        if (!session.result_token) session.result_token = D.uid('result');
-        const made = await D.makeResult(session);
-        const result = made?.result || made;
-        if (result && !db().results[session.result_token]) db().results[session.result_token] = result;
-        if (!db().results[session.result_token]) return fail(409, 'Chưa tạo được báo cáo.', 'result_not_ready');
-        D.save();
-      }
-      return D.ok({ result_token: session.result_token });
-    }
+    if (parts && method === 'POST') return D.ok({ result_token: await resultLinkFor(decodeURIComponent(parts[1]), me.username) });
     if (route === '/api/staff/dashboard' && method === 'GET') return D.ok(dashboard(rows()));
     if (route === '/api/staff/export.csv' && method === 'GET') return D.ok(D.csvExport());
     if (route === '/api/admin/overview' && method === 'GET') {

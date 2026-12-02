@@ -102,10 +102,53 @@
       return { ...account, classes, class_name: classes.join(', '), grade: gradeOf(classes[0]) };
     });
   }
-  // Campaigns and join codes of the signed-in school, read only. Teacher accounts never see them.
+  // Campaigns of the signed-in school with their join codes, read only. A teacher sees the campaigns that include one of the assigned classes.
+  const demoApi = () => window.ICanDemo;
+  function visibleCampaigns(viewer) {
+    const all = clone(demoApi()?.portalCampaigns?.(viewer.school_id) || []);
+    if (viewer.role !== 'teacher') return all;
+    const mine = new Set(viewer.classes.map(classKey));
+    // The counts of a teacher cover only the students of the assigned classes.
+    return all.filter(campaign => (campaign.classes.length ? campaign.classes : viewer.classes.filter(name => campaign.grades.includes(gradeOf(name)))).some(name => mine.has(classKey(name))))
+      .map(campaign => {
+        const own = demoApi().campaignStudents(campaign.id, viewer.classes);
+        return { ...campaign, students: own.length, completed: own.filter(student => student.status === 'completed').length };
+      });
+  }
   function campaigns() {
-    const viewer = requireSchool('Chỉ tài khoản nhà trường mới xem được các đợt kiểm tra và mã tham gia.');
-    return clone(window.ICanDemo?.portalCampaigns?.(viewer.school_id) || []);
+    const viewer = session();
+    if (!viewer) fail('Thầy cô vui lòng đăng nhập để xem các đợt kiểm tra.', 'unauthorized');
+    return visibleCampaigns(viewer);
+  }
+  // One campaign with its students. A teacher gets only the students of the assigned classes, a school account gets all of them.
+  function campaign(id) {
+    const viewer = session();
+    if (!viewer) fail('Thầy cô vui lòng đăng nhập để xem đợt kiểm tra.', 'unauthorized');
+    const found = visibleCampaigns(viewer).find(item => item.id === id);
+    if (!found) fail('Không tìm thấy đợt kiểm tra này trong phạm vi của tài khoản.', 'campaign_not_found', 404);
+    const classes = viewer.role === 'teacher' ? viewer.classes : null;
+    const students = clone(demoApi().campaignStudents(id, classes));
+    const classNames = [...new Set(students.map(item => item.class_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+    return { campaign: found, students, classes: classNames };
+  }
+  // The public result link of one student of the scope. Links are made on demand and never rotated.
+  async function resultLink(sessionId) {
+    const viewer = session();
+    if (!viewer) fail('Thầy cô vui lòng đăng nhập để lấy link kết quả.', 'unauthorized');
+    const allowed = visibleCampaigns(viewer).some(item => demoApi().campaignStudents(item.id, viewer.role === 'teacher' ? viewer.classes : null).some(student => student.session_id === sessionId));
+    if (!allowed) fail('Học sinh này không thuộc phạm vi của tài khoản.', 'forbidden', 403);
+    return demoApi().resultLinkFor(sessionId, 'school:' + viewer.account);
+  }
+  // Public aggregate report links: the whole school for a school account, and one per class in the scope.
+  function publicLinks() {
+    const viewer = session();
+    if (!viewer) fail('Thầy cô vui lòng đăng nhập để lấy link báo cáo.', 'unauthorized');
+    const source = sourceFor(viewer.school_id);
+    const names = viewer.role === 'teacher' ? viewer.classes : source.classrooms;
+    return {
+      school: viewer.role === 'school' ? demoApi().publicReportToken(viewer.school_id) : null,
+      classes: names.map(name => ({ class_name: name, token: demoApi().publicReportToken(viewer.school_id, name) })),
+    };
   }
   function schoolClasses() { const viewer = requireSchool(); return sourceFor(viewer.school_id).classrooms; }
   // Passwords are returned only here, once, when a teacher account is created or reset.
@@ -189,5 +232,5 @@
     });
     return { report: cohortReport, student, context_error: group?.criterion || null, evidence };
   }
-  window.ICanSchoolService = { login, logout, session, campaigns, teacherAccounts, schoolClasses, createTeacher, resetTeacherPassword, revokeTeacher, updateTeacherClasses, report, page, errorReport, studentReport, skills: { ...SKILLS }, levels: [...LEVELS] };
+  window.ICanSchoolService = { login, logout, session, campaigns, campaign, resultLink, publicLinks, teacherAccounts, schoolClasses, createTeacher, resetTeacherPassword, revokeTeacher, updateTeacherClasses, report, page, errorReport, studentReport, skills: { ...SKILLS }, levels: [...LEVELS] };
 })();
