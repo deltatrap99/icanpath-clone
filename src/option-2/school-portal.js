@@ -69,6 +69,15 @@
       return h('label', { class: 'school-class-choice', for: id }, h('input', { type: 'checkbox', id, value: name, checked: selected.includes(name) }), h('span', {}, name));
     }));
   }
+  // Classes can also be typed, separated by commas. 10 Toán 1, 10 toan 1 and 10TOAN1 are the same class, and a name the school does not have yet is added.
+  function classTyping(h, id) {
+    const input = h('input', { type: 'text', id, class: 'school-class-typing', autocomplete: 'off', spellcheck: 'false', placeholder: 'Ví dụ: 10A1, 10A2 hoặc 10 Toán 1' });
+    const node = h('div', { class: 'school-class-typing-field' },
+      h('label', { for: id }, 'Hoặc nhập tên lớp'),
+      input,
+      h('p', { class: 'small' }, 'Thầy cô ngăn cách các lớp bằng dấu phẩy. Tên lớp không phân biệt chữ hoa, chữ thường và dấu, nên 10 Toán 1 và 10 toan 1 là cùng một lớp. Lớp chưa có trong danh sách sẽ được thêm mới.'));
+    return { node, typed: () => input.value.split(/[,;\n]/).map(value => value.trim()).filter(Boolean) };
+  }
   const pickedClasses = box => [...box.querySelectorAll('input[type=checkbox]')].filter(input => input.checked).map(input => input.value);
   // Campaigns with their join codes. A school account sees all of them, a teacher sees those that include an assigned class.
   const DATE = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
@@ -192,8 +201,13 @@
     const service_ = service();
     const classes = service_.schoolClasses();
     const message = h('p', { class: 'school-teacher-message', role: 'alert', hidden: true });
-    const show = text => { message.hidden = false; message.textContent = text; };
-    const run = action => { try { const outcome = action(); if (outcome?.password) credentialNotice = { username: outcome.account.username, password: outcome.password }; onRoute(); } catch (cause) { show(cause.message); } };
+    const formMessage = h('p', { class: 'school-teacher-message', role: 'alert', hidden: true });
+    // Errors of the account list show above the table, errors of the new account form show inside the form.
+    const run = (action, target = message) => {
+      message.hidden = true; formMessage.hidden = true;
+      try { const outcome = action(); if (outcome?.password) credentialNotice = { username: outcome.account.username, password: outcome.password }; onRoute(); }
+      catch (cause) { target.hidden = false; target.textContent = cause.message; target.scrollIntoView({ block: 'nearest' }); }
+    };
     // The new login is shown once. One button copies the user name, the password and the sign-in page together.
     const loginPage = new URL('#/school-portal', location.href).href;
     const credentialText = () => `Tên đăng nhập: ${credentialNotice.username}\nMật khẩu: ${credentialNotice.password}\nTrang đăng nhập: ${loginPage}`;
@@ -213,8 +227,9 @@
         h('button', { type: 'button', class: 'btn2', onclick: () => { credentialNotice = null; onRoute(); } }, 'Đã gửi cho giáo viên, đóng thông báo')),
       copied) : null;
     const rows = service_.teacherAccounts().map(teacher => {
-      const editor = h('div', { class: 'school-teacher-editor', hidden: true }, classChoices(h, classes, teacher.classes, 'edit-' + teacher.username),
-        h('button', { type: 'button', class: 'btn small', onclick: () => run(() => service_.updateTeacherClasses(teacher.username, pickedClasses(editor))) }, 'Lưu lớp phụ trách'));
+      const editTyping = classTyping(h, 'edit-typing-' + teacher.username);
+      const editor = h('div', { class: 'school-teacher-editor', hidden: true }, classChoices(h, classes, teacher.classes, 'edit-' + teacher.username), editTyping.node,
+        h('button', { type: 'button', class: 'btn small', onclick: () => run(() => service_.updateTeacherClasses(teacher.username, [...pickedClasses(editor), ...editTyping.typed()])) }, 'Lưu lớp phụ trách'));
       return h('tr', {},
         h('th', { scope: 'row' }, h('code', {}, teacher.username)),
         h('td', {}, h('div', { class: 'school-teacher-classes' }, teacher.classes.map(name => h('a', { class: 'school-class-chip', href: href({ grade: Number(name.slice(0, 2)) || '', class_name: name }), 'aria-label': 'Xem báo cáo lớp ' + name }, name))), editor),
@@ -225,11 +240,13 @@
     });
     const username = h('input', { id: 'school-new-teacher', type: 'text', autocapitalize: 'none', spellcheck: 'false', required: true, placeholder: 'Ví dụ: co.lan' });
     const picker = classChoices(h, classes, [], 'new-class');
-    const form = h('form', { class: 'school-teacher-form', onsubmit: event => { event.preventDefault(); run(() => service_.createTeacher({ username: username.value, classes: pickedClasses(picker) })); } },
+    const typing = classTyping(h, 'school-new-teacher-classes');
+    const form = h('form', { class: 'school-teacher-form', onsubmit: event => { event.preventDefault(); run(() => service_.createTeacher({ username: username.value, classes: [...pickedClasses(picker), ...typing.typed()] }), formMessage); } },
       h('h3', {}, 'Cấp tài khoản giáo viên mới'),
-      h('p', {}, 'Một giáo viên có thể phụ trách nhiều lớp. Thầy cô hãy chọn tất cả các lớp mà giáo viên cần xem.'),
+      h('p', {}, 'Một giáo viên có thể phụ trách nhiều lớp. Thầy cô hãy chọn hoặc nhập tất cả các lớp mà giáo viên cần xem.'),
       h('label', { for: username.id }, 'Tên đăng nhập'), username,
-      h('span', { class: 'school-field-label' }, 'Lớp phụ trách'), picker,
+      h('span', { class: 'school-field-label' }, 'Lớp phụ trách'), picker, typing.node,
+      formMessage,
       h('button', { type: 'submit', class: 'btn' }, 'Cấp tài khoản'));
     mount(h('div', { class: 'school-portal school-teacher-directory' },
       h('header', { class: 'school-dashboard-header' },

@@ -345,6 +345,19 @@
     if ((school.classes || []).length) return school.classes.map((item) => item.name);
     return portalCohort(schoolId)?.classes || [];
   } });
+  // A class typed by a school account is added to the school's class list. A school that had no list yet keeps the classes seen in its assessments.
+  window.ICanPortalAccounts?.register({ addClasses: (schoolId, names) => {
+    const school = db().schools.find((s) => s.id === schoolId);
+    if (!school) return false;
+    const accounts = window.ICanPortalAccounts;
+    if (!Array.isArray(school.classes) || !school.classes.length) school.classes = (portalCohort(schoolId)?.classes || []).map((name) => ({ id: D.uid('class'), grade: Number((/^\s*(\d{1,2})/.exec(name) || [])[1]) || null, name, teacher_name: '' }));
+    for (const name of names) {
+      if (school.classes.some((item) => accounts.classKey(item.name) === accounts.classKey(name))) continue;
+      school.classes.push({ id: D.uid('class'), grade: Number((/^\s*(\d{1,2})/.exec(name) || [])[1]) || null, name, teacher_name: '' });
+    }
+    audit('school_class_add', school.id, { names }); D.save();
+    return true;
+  } });
   const gradeOfName = (name) => { const match = /^\s*(\d{1,2})/.exec(String(name)); return match ? Number(match[1]) : null; };
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const staffAccounts = () => db().users.filter((u) => u.role === 'staff' && u.active !== false).map((u) => ({ username: u.username, name: u.display_name || u.name || u.username }));

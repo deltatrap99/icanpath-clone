@@ -197,6 +197,14 @@ assert.equal(listed[0].window, 'open');
 same(listed[0].classes, ['6A1']);
 assert.equal(listed[0].teacher, 'Cô Lan');
 assert(!listed.some(item => item.join_code === byTeacher.join_code), 'campaigns of another school stay hidden');
+// The school account can type classes for a teacher: spelling variants are one class, a new class joins the school's class list.
+const typedTeacher = portal.createTeacher({ username: 'co.nhap', classes: ['6a1', ' 6  B7 ', '6 b7'] });
+same(typedTeacher.account.classes, ['6 B7', '6A1']);
+same(D.db.schools.find(item => item.id === school2.id).classes.map(item => [item.name, item.grade]).filter(([name]) => name === '6 B7'), [['6 B7', 6]]);
+assert.equal(D.db.schools.find(item => item.id === school2.id).classes.filter(item => /b7/i.test(item.name)).length, 1);
+assert.throws(() => portal.createTeacher({ username: 'co.sai2', classes: ['Lớp 6'] }), error => error.code === 'invalid_class_name');
+assert.equal(D.db.portal_accounts.some(item => item.username === 'co.sai2'), false);
+portal.revokeTeacher('co.nhap');
 portal.logout();
 
 // A teacher sees only the campaigns that include an assigned class, and only the students of those classes.

@@ -8,6 +8,7 @@
   const memory = [];
   const seeds = [];
   let classProvider = () => [];
+  const classAdders = [];
   const fail = (message, code, status = 400, details = {}) => { throw Object.assign(new Error(message), { code, status, data: { error: code, message, ...details } }); };
   // cyrb53, a small non-cryptographic hash that is enough to keep demo passwords out of storage and the page.
   function hash(text) {
@@ -51,8 +52,18 @@
     for (const name of list) if (!seen.has(classKey(name))) seen.set(classKey(name), name);
     return [...seen.values()].sort((a, b) => (gradeOf(a) || 0) - (gradeOf(b) || 0) || String(a).localeCompare(String(b), 'vi', { numeric: true }));
   }
+  // A class typed by hand: spacing is tidied and the name has to start with its grade, for example 10A1 or 10 Toán 1.
+  const CLASS_NAME = /^(\d{1,2})[\p{L}\d .\-_/]*$/u;
+  function tidyClassName(value) {
+    const name = String(value ?? '').replace(/\s+/g, ' ').trim();
+    const match = CLASS_NAME.exec(name);
+    const grade = match ? Number(match[1]) : null;
+    if (!match || name.length > 20 || grade < 3 || grade > 12) fail(`Tên lớp ${name || '(để trống)'} cần bắt đầu bằng số khối từ 3 đến 12 và dài tối đa 20 ký tự, ví dụ 10A1 hoặc 10 Toán 1.`, 'invalid_class_name', 400, { name });
+    return name;
+  }
   // Accepts an array or text separated by commas, semicolons or line breaks, then returns the school's own spelling of each class.
-  function resolveClasses(schoolId, input) {
+  // Case, accents and spacing never make a second class. With allowNew, a class the school does not have yet is added to its list.
+  function resolveClasses(schoolId, input, { allowNew = false } = {}) {
     const wanted = (Array.isArray(input) ? input : String(input ?? '').split(/[,;\n]/)).map(value => String(value).trim()).filter(Boolean);
     const known = classesOf(schoolId);
     const resolved = [], unknown = [];
@@ -60,7 +71,15 @@
       const match = known.find(name => classKey(name) === classKey(value));
       if (!match) unknown.push(value); else if (!resolved.includes(match)) resolved.push(match);
     }
-    if (unknown.length) fail(`Trường chưa có lớp ${unknown.join(', ')}. Các lớp hiện có là ${known.join(', ') || 'chưa có lớp nào'}, vui lòng chọn lại cho đúng tên lớp.`, 'unknown_class', 400, { unknown, known });
+    if (unknown.length && !allowNew) fail(`Trường chưa có lớp ${unknown.join(', ')}. Các lớp hiện có là ${known.join(', ') || 'chưa có lớp nào'}, vui lòng chọn lại cho đúng tên lớp.`, 'unknown_class', 400, { unknown, known });
+    if (unknown.length) {
+      const fresh = new Map();
+      for (const value of unknown) { const name = tidyClassName(value); if (!fresh.has(classKey(name))) fresh.set(classKey(name), name); }
+      if (!classAdders.some(add => add(schoolId, [...fresh.values()]) === true)) fail('Chưa thêm được lớp mới vào danh sách của trường, thầy cô vui lòng chọn trong các lớp đã có.', 'class_not_added', 400, { unknown });
+      const now = classesOf(schoolId);
+      for (const [key] of fresh) { const added = now.find(name => classKey(name) === key); if (added && !resolved.includes(added)) resolved.push(added); }
+      return now.filter(name => resolved.includes(name));
+    }
     return known.filter(name => resolved.includes(name));
   }
   function get(username) { return ensure().find(record => record.username === String(username ?? '').trim().toLowerCase()) || null; }
@@ -70,7 +89,7 @@
   }
   function list(schoolId) { return ensure().filter(record => record.school_id === schoolId).map(publicView); }
   const listAll = () => ensure().map(publicView);
-  function create({ school_id, username, role = 'teacher', classes, grade, name }) {
+  function create({ school_id, username, role = 'teacher', classes, grade, name, allowNewClasses = false }) {
     const login = String(username ?? '').trim().toLowerCase();
     if (!USERNAME.test(login)) fail('Tên đăng nhập cần có từ 3 đến 64 ký tự, gồm chữ thường, số, dấu chấm, gạch dưới hoặc gạch ngang.', 'invalid_username');
     if (!['school', 'teacher'].includes(role)) fail('Phạm vi tài khoản chỉ có thể là nhà trường hoặc giáo viên.', 'invalid_role');
@@ -84,7 +103,7 @@
         grades = [Number(grade)];
         assigned = wholeGrade;
       }
-      const picked = classes === undefined || (Array.isArray(classes) && !classes.length) || classes === '' ? [] : resolveClasses(school_id, classes);
+      const picked = classes === undefined || (Array.isArray(classes) && !classes.length) || classes === '' ? [] : resolveClasses(school_id, classes, { allowNew: allowNewClasses });
       assigned = [...new Set([...assigned, ...picked])];
       if (!assigned.length) fail('Vui lòng chọn ít nhất một lớp hoặc một khối cho giáo viên.', 'classes_required');
     }
@@ -111,7 +130,7 @@
     return { account: publicView(record) };
   }
   // Edits the display name and, for a teacher, the classes in charge. Either part may be left out to keep it as it is.
-  function update(schoolId, username, { classes, name } = {}) {
+  function update(schoolId, username, { classes, name, allowNewClasses = false } = {}) {
     const record = find(schoolId, username);
     if (name !== undefined) {
       const clean = String(name).trim();
@@ -120,14 +139,15 @@
     }
     if (classes !== undefined) {
       if (record.role !== 'teacher') fail('Chỉ tài khoản giáo viên mới có danh sách lớp phụ trách.', 'invalid_role');
-      const assigned = resolveClasses(schoolId, classes);
+      const assigned = resolveClasses(schoolId, classes, { allowNew: allowNewClasses });
       if (!assigned.length) fail('Vui lòng chọn ít nhất một lớp cho giáo viên.', 'classes_required');
       record.classes = assigned; record.grades = [];
     }
     record.updated_at = Date.now(); persist();
     return { account: publicView(record) };
   }
-  function register({ seeds: seedList = [], classes } = {}) {
+  function register({ seeds: seedList = [], classes, addClasses } = {}) {
+    if (addClasses) classAdders.push(addClasses);
     for (const seed of seedList) if (!seeds.some(item => item.username === seed.username)) seeds.push(seed);
     if (classes) { const previous = classProvider; classProvider = schoolId => { const own = classes(schoolId); return own && own.length ? own : previous(schoolId); }; }
   }

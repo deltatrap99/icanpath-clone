@@ -26,7 +26,21 @@
     ['gv08', 'Giáo viên 08', 'teacher', '12 Toán', 'h1:0d23b9bba4a5c4'],
     ['gv09', 'Giáo viên 09', 'teacher', '12 Anh', 'h1:09abef4d5db3a1'],
   ].map(([username, name, role, className, pass_hash]) => ({ school_id: SCHOOL.id, username, name, role, classes: className ? [className] : [], grades: [], pass_hash }));
-  accountsApi.register({ seeds: seeded, classes: schoolId => schoolId === SCHOOL.id ? classroomNames : null });
+  // Classes typed by the demo school account are kept with the demo data, beside the nine illustrative classes.
+  const typedClasses = [];
+  const extraClasses = () => { const demo = window.ICanDemo; if (!demo?.db) return typedClasses; if (!Array.isArray(demo.db.fixture_classes)) demo.db.fixture_classes = []; return demo.db.fixture_classes; };
+  const allClassrooms = () => [...classroomNames, ...extraClasses()];
+  accountsApi.register({
+    seeds: seeded,
+    classes: schoolId => schoolId === SCHOOL.id ? allClassrooms() : null,
+    addClasses: (schoolId, names) => {
+      if (schoolId !== SCHOOL.id) return false;
+      const list = extraClasses();
+      for (const name of names) if (!allClassrooms().some(item => accountsApi.classKey(item) === accountsApi.classKey(name))) list.push(name);
+      window.ICanDemo?.save?.();
+      return true;
+    },
+  });
   const round = value => Math.round(value * 10) / 10;
   // These bands generate coherent fixture labels, not a scoring rule for real assessments.
   const fixtureLevel = score => LEVELS[[20, 40, 55, 70, 85].filter(cut => score >= cut).length];
@@ -47,7 +61,7 @@
   function fail(message, code = 'invalid_request') { throw Object.assign(new Error(message), { code }); }
   // The illustrative Hưng Yên cohort, or the completed assessments saved for a school in this browser.
   function sourceFor(schoolId) {
-    if (schoolId === SCHOOL.id) return { school: { ...SCHOOL }, fixture: true, grades: [...GRADES], classrooms: [...classroomNames], students: cohort };
+    if (schoolId === SCHOOL.id) return { school: { ...SCHOOL }, fixture: true, grades: [...GRADES], classrooms: allClassrooms().sort((a, b) => (accountsApi.gradeOf(a) || 0) - (accountsApi.gradeOf(b) || 0)), students: cohort };
     const real = window.ICanDemo?.portalCohort?.(schoolId);
     if (!real) fail('Chưa tìm thấy dữ liệu của trường được cấp quyền, thầy cô vui lòng liên hệ người phụ trách ICANPath.', 'forbidden');
     const classrooms = [...new Map([...(real.classes || []), ...real.students.map(student => student.class_name)].map(name => [classKey(name), name])).values()].sort((a, b) => (gradeOf(a) || 0) - (gradeOf(b) || 0) || a.localeCompare(b, 'vi', { numeric: true }));
@@ -152,10 +166,10 @@
   }
   function schoolClasses() { const viewer = requireSchool(); return sourceFor(viewer.school_id).classrooms; }
   // Passwords are returned only here, once, when a teacher account is created or reset.
-  function createTeacher({ username, classes, name } = {}) { const viewer = requireSchool(); return accountsApi.create({ school_id: viewer.school_id, role: 'teacher', username, classes, name }); }
+  function createTeacher({ username, classes, name } = {}) { const viewer = requireSchool(); return accountsApi.create({ school_id: viewer.school_id, role: 'teacher', username, classes, name, allowNewClasses: true }); }
   function resetTeacherPassword(username) { const viewer = requireSchool(); ownTeacher(viewer, username); return accountsApi.reset(viewer.school_id, username); }
   function revokeTeacher(username) { const viewer = requireSchool(); ownTeacher(viewer, username); return accountsApi.revoke(viewer.school_id, username); }
-  function updateTeacherClasses(username, classes) { const viewer = requireSchool(); ownTeacher(viewer, username); return accountsApi.update(viewer.school_id, username, { classes }); }
+  function updateTeacherClasses(username, classes) { const viewer = requireSchool(); ownTeacher(viewer, username); return accountsApi.update(viewer.school_id, username, { classes, allowNewClasses: true }); }
   function report({ grade = '', class_name = '', skill = 'overall', school_id = '' } = {}) {
     const viewer = session();
     if (!viewer) fail('Thầy cô vui lòng đăng nhập để xem báo cáo.', 'unauthorized');

@@ -255,3 +255,9 @@
 .identity-option2 .school-export-bar p { margin: .2rem 0 0; }
 .identity-option2 .school-export-bar p[hidden] { display: none; }
 .identity-option2 .school-export-bar > p { flex-basis: 100%; color: #1D6B3C; font-weight: 600; }
+
+/* Classes typed by hand next to the class checkboxes. */
+.identity-option2 .school-class-typing-field { display: grid; gap: .4rem; margin-top: .6rem; max-width: 40rem; }
+.identity-option2 .school-class-typing-field label { font-weight: 700; color: var(--ink-strong); }
+.identity-option2 .school-class-typing-field p { margin: 0; color: var(--muted); line-height: 1.55; }
+.identity-option2 .school-teacher-form .school-class-typing { max-width: 28rem; }
