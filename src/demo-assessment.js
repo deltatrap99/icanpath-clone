@@ -386,7 +386,7 @@
     const labels = { L: 'Nghe thông tin chính', R: 'Đọc hiểu nội dung', S: 'Diễn đạt bằng lời nói', W: 'Trình bày ý bằng văn bản' };
     const abilities = { L: 'Em có thể nhận biết thông tin chính và những chi tiết quen thuộc trong một hội thoại ngắn.', R: 'Em có thể hiểu ý chính của những đoạn văn viết về học tập và đời sống hằng ngày.', S: 'Em có thể trình bày ý tưởng về một chủ đề gần gũi bằng những câu tiếng Anh đơn giản.', W: 'Em có thể viết một đoạn ngắn gồm ý chính và một số chi tiết giúp người đọc hiểu rõ nội dung.' };
     const result = {
-      id: s.result_token || 'demo-result', copy_version: 3, student: copy(s.student),
+      id: s.result_token || 'demo-result', copy_version: 4, student: copy(s.student),
       // Only masked contact details travel with the report link, the full number stays with the school.
       contact: s.contact ? { phone_masked: maskPhone(s.contact.phone), email_masked: maskEmail(s.contact.email) } : null,
       overall: { theta: overallTheta, cefr: cefr(overallTheta), estimated: true, note_vi: 'Kết quả mang tính tham chiếu và không thay thế chứng chỉ CEFR. Điểm trắc nghiệm được tính từ câu trả lời. Phần Nói, Viết và phát âm chưa được chấm bằng AI. Dữ liệu được lưu trên trình duyệt của em.' },
@@ -517,7 +517,7 @@
     if (path === '/api/results' && method === 'GET') {
       const token = header(options.headers, 'x-result-token');
       let result = D.db.results[token];
-      if (result && result.copy_version !== 3) {
+      if (result && result.copy_version !== 4) {
         const session = Object.values(D.db.sessions).find((s) => s.result_token === token);
         if (session) {
           const updatedCopy = D.makeResult(session);

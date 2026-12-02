@@ -73,7 +73,7 @@
       const tabs = h('div', { class: 'detail-channel', role: 'radiogroup', 'aria-label': 'Nhận mã qua' }, Object.entries(CHANNELS).map(([key, item]) => h('label', { class: state.channel === key ? 'on' : '' },
         h('input', { type: 'radio', name: 'detail-channel', value: key, checked: state.channel === key, onchange: () => { state.channel = key; state.error = ''; render(); } }), item.label)));
       const source = declared ? h('div', { class: 'detail-options', role: 'radiogroup', 'aria-label': 'Số điện thoại nhận mã' },
-        [[true, `Số đã khai báo ${declared}`], [false, 'Nhập số khác']].map(([value, label]) => h('label', { class: 'detail-option' + (state.useDeclared === value ? ' on' : '') },
+        [[true, `Dùng số đã khai báo ${declared}`], [false, 'Nhập số khác']].map(([value, label]) => h('label', { class: 'detail-option' + (state.useDeclared === value ? ' on' : '') },
           h('input', { type: 'radio', name: 'detail-source', value: String(value), checked: state.useDeclared === value, onchange: () => { state.useDeclared = value; state.error = ''; render(); } }), h('b', {}, label)))) : null;
       const typed = !declared || !state.useDeclared;
       return [h('h2', { id: 'detail-title' }, 'Chọn số điện thoại nhận mã xác thực'), tabs, source,
