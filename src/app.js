@@ -985,7 +985,9 @@ async function resultPage(token, query = new URLSearchParams()) {
   const partialNote = scored.length && missing.length ? h('div', { class: 'card tint-yellow partial-note', id: 'partial-note' }, h('b', {}, `Báo cáo dựa trên ${scored.length} kỹ năng`),
     h('p', { class: 'small', style: 'margin:.3em 0 0' }, `Báo cáo này dựa trên các kỹ năng ${[...scored].sort((a, b) => 'LRSW'.indexOf(a) - 'LRSW'.indexOf(b)).map((k) => SK[k].vi).join(', ')}, vì chưa có kết quả phần ${missing.map((k) => SK[k].vi).join(', ')}. Trình độ tổng thể chỉ mang tính tham khảo.`)) : null;
   const gate = window.ICanDetailRequest;
-  const unlocked = !gate || gate.isUnlocked(token);
+  // The sample report is meant to be read in full by anyone, so it skips the phone verification.
+  const isSample = token === 'demo-result';
+  const unlocked = !gate || isSample || gate.isUnlocked(token);
   const detailCtx = gate ? { h, token, student: r.student, contact: r.contact, mascot: (kind) => fox(kind), onUnlock: () => resultPage(token, query) } : null;
   const hero = h('section', { class: 'card hero result-hero' },
     fox(low ? 'study' : 'cheer', 'fox'),
@@ -1009,8 +1011,10 @@ async function resultPage(token, query = new URLSearchParams()) {
       onDone: () => { button.disabled = true; button.className = 'btn2 small'; button.textContent = 'Đã đăng ký tư vấn'; } }) }, done() ? 'Đã đăng ký tư vấn' : 'Đăng ký nhận tư vấn');
     return button;
   };
+  const sampleBanner = isSample ? h('div', { class: 'card tint-blue noprint', id: 'sample-banner' }, h('b', {}, 'Đây là báo cáo mẫu'), h('p', { class: 'small', style: 'margin:.3em 0 0' }, 'Báo cáo này của một học sinh minh họa, để phụ huynh và học sinh xem trước báo cáo đầy đủ sẽ gồm những nội dung nào.')) : null;
   mount(
     hero,
+    sampleBanner,
     partialNote,
     IDENTITY ? h('nav', { class: 'report-quick-nav noprint', 'aria-label': 'Các phần trong báo cáo' }, [['#abilities', 'Em đã làm được'], ['#self-vs-actual', 'Hiểu mình hơn'], ['#learning-journey', 'Lộ trình học']].filter(([id]) => id !== '#learning-journey' || path?.units?.length).map(([id, label]) => h('a', { href: '#/r/' + token + '?focus=' + (id === '#learning-journey' ? 'journey' : id.slice(1)), onclick: event => { event.preventDefault(); document.getElementById(id.slice(1))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } }, label, IDENTITY.icon('chevron', 16)))) : null,
     IDENTITY?.activityGuide(h, 'result'),

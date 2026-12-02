@@ -4,7 +4,7 @@
   function render(h, { icon, focusCode }) {
     const roles = [
       { key: 'student', icon: 'user', title: 'Dành cho học sinh', description: 'Em hiểu điểm mạnh, chọn bài luyện và theo dõi bước tiến của mình.', action: 'Nhập mã để bắt đầu', onClick: focusCode },
-      { key: 'family', icon: 'family', title: 'Đồng hành cùng phụ huynh', description: 'Phụ huynh xem kết quả bốn kỹ năng để cùng con chọn mục tiêu phù hợp.', action: 'Xem báo cáo năng lực', href: '#/r/demo-result' },
+      { key: 'family', icon: 'family', title: 'Đồng hành cùng phụ huynh', description: 'Phụ huynh xem kết quả bốn kỹ năng để cùng con chọn mục tiêu phù hợp.', action: 'Xem báo cáo mẫu', href: '#/r/demo-result' },
       { key: 'school', icon: 'school', title: 'Kết nối với nhà trường', description: 'Thầy cô theo dõi từng lớp, nhận diện khó khăn và chọn nội dung cần hỗ trợ.', action: 'Đăng nhập nhà trường', href: '#/school-portal' },
     ];
     const node = (name, className) => h('span', { class: 'people-orbit-node ' + className }, icon(name, 21));

@@ -123,7 +123,7 @@
           h('h2', { id: 'identity-report-title' }, 'Biết mình ở đâu,', h('br'), 'để chọn bước tiếp theo.'),
           h('p', {}, 'Em nhận được kết quả bốn kỹ năng và gợi ý luyện tập để biết mình nên bắt đầu từ đâu.'),
           h('ul', { class: 'identity-benefits' }, ['Em hiểu mức tham chiếu CEFR của mình.', 'Em nhận ra điểm mạnh và kỹ năng cần luyện.', 'Em chọn bài luyện phù hợp với kết quả.'].map(text => h('li', {}, icon('check', 18), text))),
-          h('a', { class: 'identity-text-link', href: '#/r/demo-result' }, 'Khám phá báo cáo', arrow())),
+          h('a', { class: 'identity-text-link', href: '#/r/demo-result' }, 'Xem báo cáo mẫu', arrow())),
         h('div', { class: 'identity-report-visual' },
           h('div', { class: 'identity-sample-card' },
             h('div', { class: 'identity-sample-top' }, h('img', { src: assets + 'ican-logo.png', alt: 'ICAN', width: 92, height: 40, loading: 'lazy' }), h('span', {}, 'Báo cáo năng lực')),
