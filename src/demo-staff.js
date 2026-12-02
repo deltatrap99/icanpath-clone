@@ -672,20 +672,47 @@
     parts = match(/^\/api\/admin\/schools\/([^/]+)$/);
     if (parts && (method === 'PATCH' || method === 'DELETE')) {
       const id = decodeURIComponent(parts[1]), school = getSchool(id);
-      if (method === 'PATCH' && body.ge_staff !== undefined && body.name === undefined) {
-        const staff = assignee(body.ge_staff);
-        school.ge_staff_username = staff ? staff.username : null; school.ge_staff_name = staff ? staff.name : null;
-        audit('school_staff_assign', id, { ge_staff: staff ? staff.username : null }); D.save(); return D.ok({ school: schoolView(school, rows()) });
-      }
       if (method === 'PATCH') {
-        const name = text(body.name);
-        if (name.length < 2 || name.length > 160) return fail(400, 'Tên trường cần từ 2 đến 160 ký tự.', 'invalid_school_name');
-        if (db().schools.some((s) => s.id !== id && norm(s.name) === norm(name) && s.province_code === school.province_code && norm(s.ward || s.ward_name) === norm(school.ward || school.ward_name))) return fail(409, 'Địa phương này đã có một trường trùng tên, bạn hãy kiểm tra lại thông tin trước khi tạo mới.', 'school_exists');
-        school.name = name;
-        db().campaigns.filter((c) => c.school_id === id).forEach((c) => { c.school_name = name; });
-        Object.values(db().sessions).filter((s) => (s.school_id || s.student?.school_id) === id).forEach((s) => { s.student.school_name = name; });
-        Object.values(db().results).forEach((value) => { const r = value.result || value; if (r.student?.school_id === id) r.student.school_name = name; });
-        audit('school_update', id, { name }); D.save(); return D.ok({ school: schoolView(school, rows()) });
+        // Any mix of fields may be sent: the GE staff member in charge, the name, the place, the kind of school and its programme.
+        const changes = {};
+        if (body.ge_staff !== undefined) {
+          const staff = assignee(body.ge_staff);
+          school.ge_staff_username = staff ? staff.username : null; school.ge_staff_name = staff ? staff.name : null;
+          changes.ge_staff = school.ge_staff_username;
+        }
+        const next = { name: school.name, ward: school.ward || school.ward_name || '', province_code: school.province_code, province: school.province };
+        if (body.name !== undefined) {
+          next.name = text(body.name);
+          if (next.name.length < 2 || next.name.length > 160) return fail(400, 'Tên trường cần từ 2 đến 160 ký tự.', 'invalid_school_name');
+        }
+        const wardGiven = body.ward_name !== undefined || body.ward !== undefined;
+        if (wardGiven) {
+          next.ward = text(body.ward_name ?? body.ward);
+          if (next.ward.length < 2 || next.ward.length > 160) return fail(400, 'Xã/phường cần từ 2 đến 160 ký tự.', 'invalid_ward');
+        }
+        if (body.province_code !== undefined) {
+          const place = provinces().find((p) => String(p.code) === String(body.province_code));
+          if (!place) return fail(400, 'Vui lòng chọn tỉnh hoặc thành phố trong danh sách.', 'invalid_province');
+          next.province_code = place.code; next.province = place.name;
+        }
+        if (body.ownership !== undefined && !['public', 'private'].includes(body.ownership)) return fail(400, 'Loại hình trường chỉ có thể là công lập hoặc tư thục.', 'invalid_school');
+        if (body.program !== undefined && body.program !== null && body.program !== '' && !PROGRAMS.includes(body.program)) return fail(400, 'Chương trình tiếng Anh chưa hợp lệ, vui lòng chọn lại.', 'invalid_school');
+        const infoChanged = ['name', 'ward_name', 'ward', 'province_code', 'ownership', 'specialized', 'program'].some((key) => body[key] !== undefined);
+        if (infoChanged) {
+          if (db().schools.some((s) => s.id !== id && norm(s.name) === norm(next.name) && (s.province_code === next.province_code || s.province === next.province) && norm(s.ward || s.ward_name) === norm(next.ward))) return fail(409, 'Địa phương này đã có trường cùng tên, vui lòng kiểm tra lại thông tin.', 'school_exists');
+          const renamed = next.name !== school.name;
+          Object.assign(school, { name: next.name, ward: next.ward, ward_name: next.ward, province_code: next.province_code, province: next.province });
+          if (body.ownership !== undefined) school.ownership = body.ownership;
+          if (body.specialized !== undefined) school.specialized = body.specialized === true;
+          if (body.program !== undefined) school.program = body.program || null;
+          if (renamed) {
+            db().campaigns.filter((c) => c.school_id === id).forEach((c) => { c.school_name = next.name; });
+            Object.values(db().sessions).filter((s) => (s.school_id || s.student?.school_id) === id).forEach((s) => { s.student.school_name = next.name; });
+            Object.values(db().results).forEach((value) => { const r = value.result || value; if (r.student?.school_id === id) r.student.school_name = next.name; });
+          }
+          Object.assign(changes, { name: school.name, ward: school.ward, province: school.province, ownership: school.ownership, specialized: !!school.specialized, program: school.program || null });
+        }
+        audit(infoChanged ? 'school_update' : 'school_staff_assign', id, changes); D.save(); return D.ok({ school: schoolView(school, rows()) });
       }
       confirmId(body, id);
       const campaignIds = new Set(db().campaigns.filter((c) => c.school_id === id).map((c) => c.id));
@@ -780,7 +807,7 @@
         if (action === 'create') outcome = accounts.create({ school_id: schoolId, username: body.username, role: text(body.role) === 'school' ? 'school' : 'teacher', classes: body.classes ?? body.class_name, grade: body.grade, name: body.name });
         else if (action === 'reset') outcome = accounts.reset(schoolId, body.username);
         else if (action === 'revoke') outcome = accounts.revoke(schoolId, body.username);
-        else if (action === 'update') outcome = accounts.update(schoolId, body.username, { classes: body.classes ?? body.class_name });
+        else if (action === 'update') outcome = accounts.update(schoolId, body.username, { classes: body.classes ?? body.class_name, name: body.name });
         else return fail(400, 'Thao tác chưa hợp lệ, bạn hãy chọn cấp mới, đặt lại mật khẩu, cập nhật lớp hoặc thu hồi tài khoản.', 'invalid_action');
         audit('portal_' + action, outcome.account.username, { school_id: schoolId, role: outcome.account.role, classes: outcome.account.classes });
         D.save();

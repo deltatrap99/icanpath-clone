@@ -348,6 +348,27 @@
     return { theta, cefr: cefr(theta), status: 'scored', illustrative: true };
   }
 
+  // Learning path: four consecutive units of the live catalogue (Beginners, then Intermediate), starting where the weakest skill sits.
+  // Rules read from the live site: below 2.5 the Beginners units apply, from 2.5 the Intermediate ones, and a skill above 4.5 still gets the last Intermediate units.
+  // A high-confidence result ("practice") may end early at the end of the catalogue, a low-confidence one ("confirm") always shows four units.
+  const SKILL_VERB = { L: 'nghe', R: 'đọc', S: 'nói', W: 'viết' };
+  function pathStart(theta) {
+    if (theta == null) return { band: 'Beginners', index: 0 };
+    if (theta < 1.5) return { band: 'Beginners', index: clamp(Math.round((theta - 0.3) * 10), 0, 12) };
+    if (theta < 2.5) return { band: 'Beginners', index: 12 };
+    if (theta < 3.5) return { band: 'Intermediate', index: 0 };
+    return { band: 'Intermediate', index: clamp(Math.round(20 * (theta - 3.5)), 0, 19) };
+  }
+  function learningPathFor(focus, theta, confidence) {
+    const catalogue = window.ICanUnitIndex || [];
+    if (!catalogue.length) return null;
+    const purpose = confidence === 'low' ? 'confirm' : 'practice';
+    const start = pathStart(theta);
+    const group = catalogue.filter((u) => u.level === start.band);
+    const first = purpose === 'confirm' ? Math.min(start.index, Math.max(0, group.length - 4)) : start.index;
+    return { purpose, focus_skill: focus, focus_skill_vi: SKILL[focus], units: group.slice(first, first + 4).map((u, i) => ({ step: i + 1, unit: u.code, title: u.title, level: u.level, cefr: u.cefr, focus_vi: (u.skills && u.skills[focus]) || `Luyện ${SKILL_VERB[focus] || 'tập'} theo chủ đề ${u.title}` })) };
+  }
+  D.learningPathFor = learningPathFor;
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   const PHONE = /^0(3|5|7|8|9)\d{8}$/;
   const maskPhone = (phone) => phone.slice(0, 3) + ' *** ' + phone.slice(-3);
@@ -386,7 +407,7 @@
         const verdict = delta == null ? 'unknown' : delta > 0.8 ? 'underestimate' : delta < -0.8 ? 'overestimate' : 'match';
         return { skill, skill_vi: SKILL[skill], self_level: self, self_label_vi: self ? ['Mới bắt đầu', 'Có thể làm với trợ giúp', 'Khá tự tin', 'Rất tự tin'][clamp(self - 1, 0, 3)] : '', actual_cefr: sk[skill].cefr, verdict, verdict_vi: verdict === 'unknown' ? 'Chưa đủ dữ liệu để so sánh' : verdict === 'match' ? 'Tự đánh giá khá gần kết quả' : verdict === 'underestimate' ? 'Em đã làm tốt hơn mức tự đánh giá' : 'Em cần luyện thêm để đạt mức tự tin mong muốn' };
       }),
-      learning_path: { purpose: confidence === 'low' ? 'confirm' : 'practice', focus_skill: focus, focus_skill_vi: SKILL[focus], units: UNITS.map((u, i) => ({ step: i + 1, unit: u.code, title: u.title, level: u.level, cefr: u.cefr, focus_vi: i === 0 ? 'Em sẽ củng cố từ vựng và cách viết những câu tiếng Anh cơ bản.' : i === 1 ? 'Em sẽ luyện kể lại các sự việc theo trình tự để người nghe dễ theo dõi.' : i === 2 ? 'Em sẽ luyện viết và diễn đạt các ý một cách rõ ràng, có sự liên kết.' : 'Em sẽ luyện trình bày ý kiến và giải thích lý do cho quan điểm của mình.' })) },
+      learning_path: learningPathFor(focus, sk[focus] && sk[focus].theta, confidence) || { purpose: confidence === 'low' ? 'confirm' : 'practice', focus_skill: focus, focus_skill_vi: SKILL[focus], units: UNITS.map((u, i) => ({ step: i + 1, unit: u.code, title: u.title, level: u.level, cefr: u.cefr, focus_vi: u.title })) },
       feedback: { speaking: [], writing: [] },
       products: [{ name: 'ICAN Practice / AI Tutor', reason: 'Em có thể luyện tập hằng ngày theo từng chủ đề và tập trung vào những kỹ năng cần củng cố.' }, { name: 'EasyPass', reason: 'Em có thể củng cố kiến thức tiếng Anh ở trường thông qua các bài luyện có hướng dẫn phù hợp.' }],
       sample: fixture,
@@ -514,7 +535,12 @@
     }
     if ((match = path.match(/^\/api\/units\/([^/]+)$/)) && method === 'GET') {
       const code = decodeURIComponent(match[1]);
-      const unit = UNITS.find((u) => u.code.toLowerCase() === code.toLowerCase());
+      let unit = UNITS.find((u) => u.code.toLowerCase() === code.toLowerCase());
+      if (!unit) {
+        // Units of the live catalogue are plain files, read when a learner opens one.
+        const known = (window.ICanUnitIndex || []).find((u) => u.code.toLowerCase() === code.toLowerCase());
+        if (known) { try { const res = await fetch('/units/' + known.code + '.json'); if (res.ok) unit = await res.json(); } catch { /* handled below */ } }
+      }
       if (!unit) return fail(404, 'Bài học này không có trong nội dung học tập.', 'unit_not_found');
       const enriched = copy(unit);
       enriched.lesson.vocab = enriched.lesson.vocab.map(word => ({ ...word, dictionary_url: 'https://dictionary.cambridge.org/us/dictionary/english/' + encodeURIComponent(word.word) }));

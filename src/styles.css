@@ -427,3 +427,5 @@ body .detail-dialog button.detail-option:hover,body .detail-dialog button.detail
 .mic-meter span{display:block;height:100%;width:0;background:var(--green);transition:width .08s linear}
 .mic-ok{color:var(--green-t);font-weight:700}
 .mic-warn{color:var(--orange-t);font-weight:700}
+.form-dialog label{display:block;margin-top:10px;font-weight:700}.form-dialog .check-inline{display:flex}.form-dialog select{width:100%}
+.rtable td .btn-ghost.small,.rtable td .btn2.small,.rtable td .btn-bad.small{white-space:nowrap}

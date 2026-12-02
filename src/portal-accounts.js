@@ -110,12 +110,21 @@
     record.active = false; record.updated_at = Date.now(); persist();
     return { account: publicView(record) };
   }
-  function update(schoolId, username, { classes }) {
+  // Edits the display name and, for a teacher, the classes in charge. Either part may be left out to keep it as it is.
+  function update(schoolId, username, { classes, name } = {}) {
     const record = find(schoolId, username);
-    if (record.role !== 'teacher') fail('Chỉ tài khoản giáo viên mới có danh sách lớp phụ trách.', 'invalid_role');
-    const assigned = resolveClasses(schoolId, classes);
-    if (!assigned.length) fail('Vui lòng chọn ít nhất một lớp cho giáo viên.', 'classes_required');
-    record.classes = assigned; record.grades = []; record.updated_at = Date.now(); persist();
+    if (name !== undefined) {
+      const clean = String(name).trim();
+      if (clean.length < 2 || clean.length > 80) fail('Tên hiển thị cần từ 2 đến 80 ký tự.', 'invalid_name');
+      record.name = clean;
+    }
+    if (classes !== undefined) {
+      if (record.role !== 'teacher') fail('Chỉ tài khoản giáo viên mới có danh sách lớp phụ trách.', 'invalid_role');
+      const assigned = resolveClasses(schoolId, classes);
+      if (!assigned.length) fail('Vui lòng chọn ít nhất một lớp cho giáo viên.', 'classes_required');
+      record.classes = assigned; record.grades = [];
+    }
+    record.updated_at = Date.now(); persist();
     return { account: publicView(record) };
   }
   function register({ seeds: seedList = [], classes } = {}) {

@@ -71,6 +71,27 @@ function askDialog({ title, message, confirmLabel = 'Xác nhận', cancelLabel =
     (input || confirmButton).focus();
   });
 }
+// A dialog with several fields. onSubmit returns an error message to keep the dialog open, or nothing to close it.
+function formDialog({ title, intro, fields, confirmLabel = 'Lưu thay đổi', onSubmit }) {
+  return new Promise((resolve) => {
+    const previous = document.activeElement;
+    const error = h('p', { class: 'detail-error', role: 'alert', id: 'form-dialog-error', hidden: true });
+    const close = (value) => { document.removeEventListener('keydown', onKey, true); overlay.remove(); if (previous && previous.focus) previous.focus(); resolve(value); };
+    const onKey = (event) => { if (event.key === 'Escape') { event.preventDefault(); close(false); } };
+    const save = h('button', { type: 'button', id: 'form-dialog-save', onclick: async () => {
+      save.disabled = true;
+      try { const message = await onSubmit(); if (message) { error.textContent = message; error.hidden = false; save.disabled = false; } else close(true); }
+      catch (e) { error.textContent = e.message; error.hidden = false; save.disabled = false; }
+    } }, confirmLabel);
+    const overlay = h('div', { class: 'ican-dialog-backdrop', onclick: (event) => { if (event.target === overlay) close(false); } },
+      h('div', { class: 'ican-dialog card detail-dialog form-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'form-dialog-title' },
+        h('h2', { id: 'form-dialog-title' }, title), intro ? h('p', { class: 'small muted' }, intro) : null, ...fields, error,
+        h('div', { class: 'row ican-dialog-actions' }, h('button', { type: 'button', class: 'btn2', onclick: () => close(false) }, 'Hủy'), save)));
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(overlay);
+    (overlay.querySelector('input, select') || save).focus();
+  });
+}
 function setBand(band) { document.body.classList.remove('band-35', 'band-68', 'band-911'); if (band) document.body.classList.add('band-' + band.replace('-', '')); }
 function setMode(mode) { document.body.classList.remove('mode-site', 'mode-focus', 'mode-console', 'mode-school'); document.body.classList.add('mode-' + mode); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1352,10 +1373,28 @@ function portalAccountsCard(schools) {
     gradeSelect.replaceChildren(h('option', { value: '' }, 'Không cấp theo khối'), ...grades.map((g) => h('option', { value: g }, 'Khối ' + g)));
     gradeSelect.value = state.grade;
   };
+  // Edits the display name of an account and, for a teacher, the classes in charge.
+  const editAccount = async (a) => {
+    const teacher = a.role === 'teacher';
+    const classList = (await api('/api/admin/portal-accounts?school_id=' + encodeURIComponent(a.school_id))).data.classes;
+    const picked = new Set(a.classes);
+    const f = { name: a.name };
+    const saved = await formDialog({ title: `Sửa tài khoản ${a.username}`, intro: 'Tên đăng nhập và mật khẩu được giữ nguyên, mật khẩu chỉ đổi khi bấm Đặt lại mật khẩu.',
+      fields: [
+        h('label', { for: 'edit-account-name' }, 'Tên hiển thị'), h('input', { type: 'text', id: 'edit-account-name', maxlength: 80, value: f.name, oninput: (e) => (f.name = e.target.value) }),
+        ...(teacher ? [h('label', {}, 'Lớp phụ trách'), h('div', { class: 'row portal-class-box' }, classList.length ? classList.map((name) => h('label', { class: 'check-inline portal-class-choice' }, h('input', { type: 'checkbox', checked: picked.has(name), onchange: (e) => { if (e.target.checked) picked.add(name); else picked.delete(name); } }), name)) : h('span', { class: 'small muted' }, 'Trường chưa có danh sách lớp.'))] : []),
+      ],
+      onSubmit: async () => {
+        try { await api('/api/admin/portal-accounts', { method: 'POST', body: { action: 'update', school_id: a.school_id, username: a.username, name: f.name, ...(teacher ? { classes: [...picked] } : {}) } }); return null; }
+        catch (e) { return e.message; }
+      } });
+    if (saved) { toast('Tài khoản đã được cập nhật.'); await load(); loadAll(); }
+  };
   const drawAccounts = () => {
     const live = loaded.accounts.filter((a) => a.active);
     listBox.replaceChildren(live.length ? tbl(['Tên đăng nhập', 'Phạm vi', 'Lớp phụ trách', ''], live.map((a) => [h('code', {}, a.username), a.role === 'school' ? 'Nhà trường' : 'Giáo viên', a.role === 'school' ? 'Toàn trường' : a.classes.join(', ') || 'Chưa có lớp',
       h('div', { class: 'row', style: 'justify-content:flex-end' },
+        h('button', { type: 'button', class: 'btn-ghost small', onclick: () => editAccount({ ...a, school_id: state.school_id }) }, 'Sửa'),
         h('button', { type: 'button', class: 'btn-ghost small', onclick: () => submit({ action: 'reset', username: a.username }) }, 'Đặt lại mật khẩu'),
         h('button', { type: 'button', class: 'btn-bad small', onclick: () => submit({ action: 'revoke', username: a.username }) }, 'Thu hồi'))])) : h('p', { class: 'small muted' }, 'Trường này chưa có tài khoản cổng trường nào đang hoạt động.'));
   };
@@ -1388,7 +1427,7 @@ function portalAccountsCard(schools) {
     const list = everyone.filter((a) => (filters.status === 'all' || (filters.status === 'active') === a.active) && (!q || [a.school_name, a.username, a.name, ...a.classes].join(' ').toLowerCase().includes(q)));
     allBox.replaceChildren(list.length ? tbl(['Trường', 'Tên đăng nhập', 'Phạm vi', 'Lớp phụ trách', 'Trạng thái', 'Cấp lúc', ''], list.map((a) => [a.school_name, h('code', {}, a.username), a.role === 'school' ? 'Nhà trường' : 'Giáo viên', a.role === 'school' ? 'Toàn trường' : a.classes.join(', ') || 'Chưa có lớp',
       h('span', { class: 'badge ' + (a.active ? 'ok' : 'gray') }, a.active ? 'Đang dùng' : 'Đã thu hồi'), a.created_at ? new Date(a.created_at).toLocaleDateString('vi-VN') : 'Tài khoản mẫu',
-      a.active ? h('button', { type: 'button', class: 'btn-ghost small', onclick: () => resetFor(a) }, 'Đặt lại mật khẩu') : ''])) : h('p', { class: 'small muted' }, 'Chưa có tài khoản nào khớp với bộ lọc này.'));
+      a.active ? h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { type: 'button', class: 'btn-ghost small', onclick: () => editAccount(a) }, 'Sửa'), h('button', { type: 'button', class: 'btn-ghost small', onclick: () => resetFor(a) }, 'Đặt lại mật khẩu')) : ''])) : h('p', { class: 'small muted' }, 'Chưa có tài khoản nào khớp với bộ lọc này.'));
   };
   const loadAll = async () => { try { everyone = (await api('/api/admin/portal-accounts?all=1')).data.accounts; drawAll(); } catch (e) { toast(e.message); } };
   const resetFor = async (a) => {
@@ -1441,9 +1480,21 @@ async function staffSchools(body, me) {
       window.scrollTo(0, 0);
     } catch (e) { toast(e.message); }
   };
-  const rename = async (s) => {
-    const name = await askDialog({ title: 'Đổi tên trường', message: 'Tên mới sẽ được cập nhật cho trường ' + s.id + ' trong danh sách quản lý.', field: { label: 'Tên mới của trường', value: s.name }, confirmLabel: 'Lưu tên' }); if (!name || name === s.name) return;
-    try { await api('/api/admin/schools/' + s.id, { method: 'PATCH', body: { name } }); toast('Tên trường đã được cập nhật trong danh sách quản lý.'); staffPage('schools'); } catch (e) { toast(e.message); }
+  // The admin edits the name, the place, the kind of school and its programme. The School ID never changes.
+  const editSchool = async (school) => {
+    const f = { name: school.name, ward_name: school.ward || '', province_code: school.province_code || '', ownership: school.ownership || 'public', specialized: !!school.specialized, program: school.program || '' };
+    const province = h('select', { id: 'edit-school-province', onchange: (e) => (f.province_code = e.target.value) }, pv.provinces.map((p) => h('option', { value: p.code, selected: String(p.code) === String(f.province_code) }, p.name)));
+    const saved = await formDialog({ title: 'Sửa thông tin trường', intro: `School ID ${school.id} được giữ nguyên. Tên trường mới sẽ cập nhật cho các đợt và báo cáo của trường.`,
+      fields: [
+        h('label', { for: 'edit-school-name' }, 'Tên trường'), h('input', { type: 'text', id: 'edit-school-name', maxlength: 160, value: f.name, oninput: (e) => (f.name = e.target.value) }),
+        h('label', { for: 'edit-school-province' }, 'Tỉnh/thành phố'), province,
+        h('label', { for: 'edit-school-ward' }, 'Xã/phường'), h('input', { type: 'text', id: 'edit-school-ward', maxlength: 160, value: f.ward_name, oninput: (e) => (f.ward_name = e.target.value) }),
+        h('label', {}, 'Loại hình'), chips([['public', 'Công lập'], ['private', 'Tư thục']], (k) => f.ownership === k, (k) => (f.ownership = k)),
+        h('label', { class: 'check-inline', style: 'margin-top:8px' }, h('input', { type: 'checkbox', id: 'edit-school-specialized', checked: f.specialized, onchange: (e) => (f.specialized = e.target.checked) }), 'Trường chuyên'),
+        h('label', {}, 'Chương trình tiếng Anh (nếu biết)'), chips(PROGRAMS, (k) => f.program === k, (k) => (f.program = f.program === k ? '' : k)),
+      ],
+      onSubmit: async () => { try { await api('/api/admin/schools/' + school.id, { method: 'PATCH', body: { ...f, program: f.program || null } }); return null; } catch (e) { return e.message; } } });
+    if (saved) { toast('Thông tin trường đã được cập nhật.'); staffPage('schools'); }
   };
   const remove = async (s) => {
     const c = await askDialog({ title: 'Xóa trường', message: `Trường "${s.name}" cùng ${s.campaigns} đợt và ${s.students} học sinh sẽ bị xóa, thao tác này không thể khôi phục.`, field: { label: `Nhập đúng mã ${s.id} để xác nhận` }, confirmLabel: 'Xóa trường', danger: true }); if (c == null) return;
@@ -1470,7 +1521,7 @@ async function staffSchools(body, me) {
           isAdmin ? h('select', { class: 'school-staff-select', 'aria-label': 'Nhân viên GE phụ trách ' + s.name, onchange: (e) => assignStaff(s, e.target.value) }, staffOptions(s.ge_staff_username)) : (s.ge_staff_name || 'Chưa gắn'),
           `${s.campaigns} / ${s.students}`,
           h('div', { class: 'row', style: 'justify-content:flex-end' }, h('a', { class: 'btn btn2 small', href: `#/staff/campaigns?school=${s.id}` }, 'Đợt KT'), h('button', { class: 'btn-ghost small', onclick: () => reportLink(s.id) }, 'Link báo cáo'),
-            isAdmin ? h('button', { class: 'btn-ghost small', onclick: () => rename(s) }, 'Đổi tên') : null, isAdmin ? h('button', { class: 'btn-bad small', onclick: () => remove(s) }, 'Xóa') : null)])) : emptyState('Danh sách hiện chưa có trường học nào, bạn có thể thêm thông tin trường bằng biểu mẫu phía trên.')));
+            isAdmin ? h('button', { class: 'btn-ghost small', onclick: () => editSchool(s) }, 'Sửa thông tin') : null, isAdmin ? h('button', { class: 'btn-bad small', onclick: () => remove(s) }, 'Xóa') : null)])) : emptyState('Danh sách hiện chưa có trường học nào, bạn có thể thêm thông tin trường bằng biểu mẫu phía trên.')));
 }
 async function staffCampaigns(body) {
   const sid = new URLSearchParams(location.hash.split('?')[1] || '').get('school');

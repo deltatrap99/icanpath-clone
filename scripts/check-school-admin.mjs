@@ -34,6 +34,29 @@ assert.equal(patched.ge_staff_username, null);
 patched = (await call('/api/admin/schools/' + schoolId, 'PATCH', { ge_staff: 'GE Demo' })).school;
 assert.equal(patched.ge_staff_username, 'GE Demo');
 
+// Editing the school: name, place, kind of school and programme, with the same checks as creating one.
+await fails('/api/admin/schools/' + schoolId, 'PATCH', { name: 'A' }, 'invalid_school_name');
+await fails('/api/admin/schools/' + schoolId, 'PATCH', { province_code: 'khong-co' }, 'invalid_province');
+await fails('/api/admin/schools/' + schoolId, 'PATCH', { ward_name: 'X' }, 'invalid_ward');
+await fails('/api/admin/schools/' + schoolId, 'PATCH', { ownership: 'khac' }, 'invalid_school');
+await fails('/api/admin/schools/' + schoolId, 'PATCH', { program: 'khong-co' }, 'invalid_school');
+const edited = (await call('/api/admin/schools/' + schoolId, 'PATCH', { name: 'THCS Đã sửa', ward_name: 'Phường Cửa Nam', province_code: provinces[1].code, ownership: 'private', specialized: true, program: 'bilingual' })).school;
+assert.equal(edited.name, 'THCS Đã sửa');
+assert.equal(edited.ward, 'Phường Cửa Nam');
+assert.equal(edited.province, provinces[1].name);
+assert.equal(edited.ownership, 'private');
+assert.equal(edited.specialized, true);
+assert.equal(edited.program, 'bilingual');
+assert.equal(edited.ge_staff_username, 'GE Demo', 'editing the school keeps the GE staff member in charge');
+const cleared = (await call('/api/admin/schools/' + schoolId, 'PATCH', { program: '', specialized: false })).school;
+assert.equal(cleared.program, null);
+assert.equal(cleared.specialized, false);
+assert.equal(D.db.audit.find(item => item.action === 'school_update' && item.target === schoolId).detail.ward, 'Phường Cửa Nam', 'the change is recorded in the audit log');
+const twin = (await call('/api/staff/schools', 'POST', { province_code: provinces[1].code, ward_name: 'Phường Cửa Nam', name: 'THCS Trùng tên', ownership: 'public' })).school;
+await fails('/api/admin/schools/' + twin.id, 'PATCH', { name: 'THCS Đã sửa' }, 'school_exists');
+await call('/api/admin/schools/' + twin.id, 'DELETE', { confirm: twin.id });
+await call('/api/admin/schools/' + schoolId, 'PATCH', { name: 'THCS Gắn nhân viên', province_code: provinces[0].code, ward_name: 'Phường Ba Đình', ownership: 'public' });
+
 // 3. Class list: grade, class name and the teacher in charge.
 await fails('/api/admin/school-classes', 'POST', { school_id: schoolId, action: 'add', grade: 6, name: '7A1' }, 'invalid_class_name');
 await fails('/api/admin/school-classes', 'POST', { school_id: schoolId, action: 'add', grade: 2, name: '2A1' }, 'invalid_grade');
@@ -64,6 +87,17 @@ assert(everyone.some(item => item.username === 'co.lan' && item.school_name === 
 assert(everyone.some(item => item.username === 'thay.minh' && !item.active), 'revoked accounts stay in the lookup');
 assert(everyone.some(item => item.username === 'gv01'), 'seeded accounts are listed too');
 assert(everyone.every(item => !('pass_hash' in item) && !('password' in item)), 'no secret leaves the lookup');
+
+// Editing a teacher account: the display name and the classes in charge are changed separately or together.
+await fails('/api/admin/portal-accounts', 'POST', { school_id: schoolId, action: 'update', username: 'co.lan', name: 'A' }, 'invalid_name');
+const renamed = await call('/api/admin/portal-accounts', 'POST', { school_id: schoolId, action: 'update', username: 'co.lan', name: 'Cô Nguyễn Thị Lan' });
+assert.equal(renamed.account.name, 'Cô Nguyễn Thị Lan');
+same(renamed.account.classes, ['6A1', '6A2']);
+const regrouped = await call('/api/admin/portal-accounts', 'POST', { school_id: schoolId, action: 'update', username: 'co.lan', classes: ['6A2', '7B1'], name: 'Cô Lan' });
+same(regrouped.account.classes, ['6A2', '7B1']);
+assert.equal(regrouped.account.name, 'Cô Lan');
+await fails('/api/admin/portal-accounts', 'POST', { school_id: schoolId, action: 'update', username: 'co.lan', classes: [] }, 'classes_required');
+await call('/api/admin/portal-accounts', 'POST', { school_id: schoolId, action: 'update', username: 'co.lan', classes: ['6A1', '6A2'] });
 
 // 5. Campaign with a date range, specific classes and a teacher account.
 const today = iso(0);
@@ -192,4 +226,4 @@ await call('/api/staff/login', 'POST', { username: 'staff', password: 'demo123' 
 await fails('/api/admin/school-classes', 'POST', { school_id: schoolId, action: 'add', grade: 8, name: '8A1' }, 'forbidden');
 await fails('/api/admin/schools/' + schoolId, 'PATCH', { ge_staff: '' }, 'forbidden');
 assert((await call('/api/staff/school-setup?school_id=' + schoolId)).classes.length === 3, 'staff can still read the class list');
-console.log('School admin checks passed: GE staff assignment, class lists, bulk import of classes and teacher accounts, school-side campaign list, teacher accounts from the class list, account lookup, date-range campaigns by class and teacher, join window and class checks, school list export and role boundaries.');
+console.log('School admin checks passed: GE staff assignment, editing a school, editing a teacher account, class lists, bulk import of classes and teacher accounts, school-side campaign list, teacher accounts from the class list, account lookup, date-range campaigns by class and teacher, join window and class checks, school list export and role boundaries.');
