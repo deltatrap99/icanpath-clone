@@ -76,11 +76,18 @@ same([...byTeacher.grades], [6]);
 assert.equal(byTeacher.teacher_account, 'co.lan');
 assert.equal(byTeacher.ge_staff, 'Nhân viên GE', 'the campaign carries the staff member assigned to the school');
 assert.equal(byTeacher.end_date, iso(3));
-const single = (await call('/api/staff/campaigns', 'POST', { school_id: schoolId, test_date: today, grades: [5] })).campaign;
+const single = (await call('/api/staff/campaigns', 'POST', { school_id: schoolId, test_date: today, grades: [6, 7] })).campaign;
 assert.equal(single.end_date, today, 'a single date is a one-day range');
 const oneClass = (await call('/api/staff/campaigns', 'POST', { school_id: schoolId, start_date: today, end_date: today, classes: ['6A2'] })).campaign;
 same([...oneClass.classes], ['6A2']);
 
+// A campaign built from grades still picks the class from the school's list for the chosen grade.
+const gradeInfo = await call('/api/join/' + single.join_code);
+same(gradeInfo.school_classes.filter(item => item.grade === 6).map(item => item.name), ['6A1', '6A2']);
+const spare = { email: 'phuhuynh@example.com', phone: '0912345678' };
+await fails('/api/sessions', 'POST', { join_code: single.join_code, full_name: 'Lớp ngoài danh sách', grade: 6, class_name: '6A9', contact: spare }, 'invalid_class');
+const listedJoin = await call('/api/sessions', 'POST', { join_code: single.join_code, full_name: 'Lớp trong danh sách', grade: 7, class_name: '7b1', contact: spare });
+assert.equal(D.db.sessions[listedJoin.session_token].student.class_name, '7B1');
 // Students can only join inside the window, and only with a class of the campaign.
 const contact = { email: 'phuhuynh@example.com', phone: '0912345678' };
 const info = await call('/api/join/' + byTeacher.join_code);
@@ -90,6 +97,13 @@ await fails('/api/sessions', 'POST', { join_code: byTeacher.join_code, full_name
 const joined = await call('/api/sessions', 'POST', { join_code: byTeacher.join_code, full_name: 'Học sinh đúng lớp', grade: 6, class_name: '6a1', contact });
 assert(joined.session_token);
 assert.equal(D.db.sessions[joined.session_token].student.class_name, '6A1', 'the class keeps the school spelling');
+// Consultation requests of a campaign are listed for staff, without the private result token.
+D.db.consult_leads = [{ id: 'lead-1', result_token: 'r1', created_at: Date.now(), product: 'EasyPass', phone: '0912345678', student_id: D.db.sessions[joined.session_token].student.student_id, student_name: 'Học sinh đúng lớp', class_name: '6A1', campaign_id: byTeacher.id }];
+const detail = await call('/api/staff/campaigns/' + byTeacher.id);
+assert.equal(detail.consult_leads.length, 1);
+assert.equal(detail.consult_leads[0].phone, '0912345678');
+assert(!('result_token' in detail.consult_leads[0]));
+D.db.consult_leads = [];
 const future = (await call('/api/staff/campaigns', 'POST', { school_id: schoolId, start_date: iso(5), end_date: iso(6), classes: ['6A1'] })).campaign;
 await fails('/api/join/' + future.join_code, 'GET', undefined, 'campaign_not_started');
 const past = (await call('/api/staff/campaigns', 'POST', { school_id: schoolId, start_date: iso(-6), end_date: iso(-5), classes: ['6A1'] })).campaign;

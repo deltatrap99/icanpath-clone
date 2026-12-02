@@ -211,7 +211,8 @@
     s.progress[s.section] = { ...(s.progress[s.section] || {}), end: Date.now() };
     const next = KEYS[KEYS.indexOf(s.section) + 1] || 'done';
     s.section = next; s.current_item = null;
-    s.deadline = next === 'done' ? null : Date.now() + MINUTES[next] * 60000;
+    // The clock of the next section starts when the student presses "Bắt đầu phần này", not when the section is reached.
+    s.deadline = null;
     if (next === 'done') s.ready_to_finish = true;
     D.save();
   }
@@ -219,7 +220,9 @@
     if (expire && s.status !== 'completed' && s.deadline && s.deadline <= Date.now()) advance(s);
     const section = s.status === 'completed' ? 'done' : s.section;
     const sections = KEYS.map((key) => ({ key, max: MAX[key], answered: key === 'S' ? s.speaking.length : key === 'W' ? (s.writing ? 1 : 0) : s.answers.filter((a) => a.section === key).length, end: s.progress[key]?.end || (s.status === 'completed' ? s.completed_at || 1 : null) }));
-    const result = { server_now: Date.now(), deadline: s.deadline, band: bandOf(s.student.grade), status: s.status, section, sections };
+    const started = section === 'done' || !!s.deadline;
+    const result = { server_now: Date.now(), deadline: s.deadline, started, minutes: MINUTES[section] || null, band: bandOf(s.student.grade), status: s.status, section, sections };
+    if (!started) { D.save(); return result; }
     if (['U', 'L', 'R'].includes(section)) { const item = selectItem(s); result.item = item ? { id: item.id, format: item.format, payload: copy(item.payload) } : null; }
     if (['S', 'W'].includes(section)) result.tasks = taskList(s, section);
     D.save();
@@ -227,6 +230,7 @@
   }
   function ensureCurrent(s, itemId) {
     if (s.status === 'completed') return fail(409, 'Bài làm đã hoàn thành.', 'session_completed');
+    if (!s.deadline) return fail(409, 'Vui lòng bấm "Bắt đầu phần này" trước khi làm bài.', 'section_not_started');
     if (s.deadline && s.deadline <= Date.now()) { advance(s); return fail(409, 'Thời gian làm bài của phần này đã kết thúc, hệ thống sẽ chuyển sang phần tiếp theo.', 'section_time_over'); }
     const item = selectItem(s);
     if (!item || item.id !== itemId) return fail(409, 'Câu hỏi đã thay đổi. Em vui lòng thử lại.', 'not_current_item');
@@ -407,7 +411,7 @@
     if ((match = path.match(/^\/api\/join\/([^/]+)$/)) && method === 'GET') {
       const c = campaignByCode(decodeURIComponent(match[1]));
       const school = D.db.schools.find((x) => x.id === c.school_id);
-      return response({ school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date, start_date: c.start_date || c.test_date, end_date: c.end_date || c.test_date, classes: copy(c.classes || []), grades: copy(c.grades), campaign_id: c.id, join_code: c.join_code });
+      return response({ school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date, start_date: c.start_date || c.test_date, end_date: c.end_date || c.test_date, classes: copy(c.classes || []), school_classes: (school?.classes || []).map((x) => ({ grade: x.grade, name: x.name })), grades: copy(c.grades), campaign_id: c.id, join_code: c.join_code });
     }
     if (path === '/api/sessions' && method === 'POST') {
       const c = campaignByCode(b.join_code);
@@ -418,20 +422,34 @@
       if (!EMAIL.test(contact.email)) return fail(400, 'Vui lòng nhập địa chỉ email hợp lệ của phụ huynh/ học sinh.', 'invalid_email');
       if (!PHONE.test(contact.phone)) return fail(400, 'Vui lòng nhập số điện thoại di động gồm 10 chữ số, bắt đầu bằng số 0.', 'invalid_phone');
       let className = String(b.class_name || '').trim();
-      if ((c.classes || []).length) {
+      // A campaign built from classes offers those classes. A campaign built from grades offers the school's class list for the chosen grade, when the school has one.
+      const schoolRecord = D.db.schools.find((x) => x.id === c.school_id);
+      const listed = (c.classes || []).length ? c.classes : (schoolRecord?.classes || []).filter((x) => x.grade === grade).map((x) => x.name);
+      if (listed.length) {
         const key = (v) => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const match = c.classes.find((name) => key(name) === key(className));
-        if (!match) return fail(400, 'Lớp này không thuộc đợt kiểm tra, vui lòng chọn lại lớp của học sinh.', 'invalid_class');
+        const match = listed.find((name) => key(name) === key(className));
+        if (!match) return fail(400, 'Lớp này không thuộc danh sách lớp của đợt hoặc của trường, vui lòng chọn lại lớp của học sinh.', 'invalid_class');
         if (Number((/^\s*(\d{1,2})/.exec(match) || [])[1]) !== grade) return fail(400, 'Lớp đã chọn không thuộc khối này, vui lòng chọn lại.', 'invalid_class');
         className = match;
       }
       const token = D.uid('session'), school = D.db.schools.find((x) => x.id === c.school_id);
-      const s = { token, student: { student_id: D.uid('student'), full_name: String(b.full_name).trim().slice(0, 80), grade, class_name: className.slice(0, 20), school_id: c.school_id, campaign_id: c.id, school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date }, profile: copy(b.profile || {}), consent_assessment: true, consent_marketing: b.consent_marketing === true, status: 'active', section: 'U', deadline: Date.now() + MINUTES.U * 60000, created_at: Date.now(), progress: {}, answers: [], speaking: [], writing: null, result_token: null };
+      const s = { token, student: { student_id: D.uid('student'), full_name: String(b.full_name).trim().slice(0, 80), grade, class_name: className.slice(0, 20), school_id: c.school_id, campaign_id: c.id, school_name: school?.name || c.school_name || 'Galaxy Education', test_date: c.test_date }, profile: copy(b.profile || {}), consent_assessment: true, consent_marketing: b.consent_marketing === true, status: 'active', section: 'U', deadline: null, created_at: Date.now(), progress: {}, answers: [], speaking: [], writing: null, result_token: null };
       s.contact = contact;
       D.db.sessions[token] = s; D.save();
       return response({ session_token: token }, 201);
     }
     if (path === '/api/session' && method === 'GET') return response(view(getSession(options)));
+    if (path === '/api/session/start-section' && method === 'POST') {
+      const s = getSession(options);
+      if (s.status === 'completed' || s.section === 'done') return response(view(s));
+      if (b.section && b.section !== s.section) return fail(409, 'Phần kiểm tra đã thay đổi.', 'not_current_item');
+      if (!s.deadline) {
+        s.deadline = Date.now() + MINUTES[s.section] * 60000;
+        s.progress[s.section] = { ...(s.progress[s.section] || {}), start: Date.now() };
+        D.save();
+      }
+      return response(view(s));
+    }
     if (path === '/api/session/advance' && method === 'POST') {
       const s = getSession(options);
       if (b.section && s.section !== b.section && s.section !== 'done') return fail(409, 'Phần kiểm tra đã thay đổi.', 'not_current_item');
@@ -440,6 +458,7 @@
     if (path === '/api/session/answer' && method === 'POST') {
       const s = getSession(options);
       if (s.section === 'W') {
+        if (!s.deadline) return fail(409, 'Vui lòng bấm "Bắt đầu phần này" trước khi làm bài.', 'section_not_started');
         const task = taskList(s, 'W')[0];
         if (task.id !== b.item_id) return fail(409, 'Bài viết không thuộc phần hiện tại.', 'not_current_item');
         const text = String(b.text || '').slice(0, 12000);
@@ -456,6 +475,7 @@
     }
     if (path === '/api/session/speaking' && method === 'POST') {
       const s = getSession(options);
+      if (s.section === 'S' && !s.deadline) return fail(409, 'Vui lòng bấm "Bắt đầu phần này" trước khi làm bài.', 'section_not_started');
       if (!taskList(s, 'S').some((t) => t.id === b.item_id)) return fail(400, 'Không tìm thấy phần nói này.', 'invalid_task');
       if (s.status === 'completed') return fail(409, 'Bài làm đã hoàn thành.', 'session_completed');
       if (Number(b.duration_ms) < 1200 || !b.audio_base64) return fail(400, 'Bản ghi chưa đủ dài để tiếp nhận, em hãy ghi âm lại và nói trong ít nhất hai giây.', 'audio_too_short');
@@ -499,6 +519,26 @@
       const enriched = copy(unit);
       enriched.lesson.vocab = enriched.lesson.vocab.map(word => ({ ...word, dictionary_url: 'https://dictionary.cambridge.org/us/dictionary/english/' + encodeURIComponent(word.word) }));
       return response({ unit: { ...enriched, audio: D.audio || {} } });
+    }
+    // A parent or student asks ICAN to call about one product. The declared number is used unless another one is typed, and consent is required every time.
+    if (path === '/api/results/consult' && method === 'POST') {
+      const token = header(options.headers, 'x-result-token');
+      const session = Object.values(D.db.sessions).find((x) => x.result_token === token);
+      if (!token || (!D.db.results[token] && !session)) return fail(401, 'Không mở được báo cáo này, vui lòng mở lại bằng đường dẫn báo cáo.', 'unauthorized');
+      const result = D.db.results[token] || {};
+      const product = String(b.product || '').trim();
+      if (!(result.products || []).some((p) => p.name === product)) return fail(400, 'Sản phẩm này không có trong danh sách gợi ý của báo cáo.', 'invalid_product');
+      if (b.consent !== true) return fail(400, 'Vui lòng đồng ý để ICAN liên hệ tư vấn trước khi đăng ký.', 'consent_required');
+      const typed = String(b.phone || '').replace(/[\s.\-()]/g, '').replace(/^\+?84/, '0');
+      const phone = typed || session?.contact?.phone || '';
+      if (!PHONE.test(phone)) return fail(400, typed ? 'Vui lòng nhập số điện thoại di động gồm 10 chữ số, bắt đầu bằng số 0.' : 'Vui lòng nhập số điện thoại để nhân viên ICAN liên hệ.', 'invalid_phone');
+      D.db.consult_leads = Array.isArray(D.db.consult_leads) ? D.db.consult_leads : [];
+      const student = session?.student || result.student || {};
+      const lead = { id: D.uid('lead'), result_token: token, created_at: Date.now(), product, phone, student_id: student.student_id || null, student_name: student.full_name || '', class_name: student.class_name || '', campaign_id: student.campaign_id || null, school_id: student.school_id || null, status: 'new' };
+      const index = D.db.consult_leads.findIndex((x) => x.result_token === token && x.product === product);
+      if (index >= 0) D.db.consult_leads[index] = { ...D.db.consult_leads[index], phone, created_at: lead.created_at }; else D.db.consult_leads.push(lead);
+      D.save();
+      return response({ registered: true, product, phone_masked: maskPhone(phone) }, 201);
     }
     if (path === '/api/practice/pronounce' && method === 'POST') {
       const token = header(options.headers, 'x-result-token');

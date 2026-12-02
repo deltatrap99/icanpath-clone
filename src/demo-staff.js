@@ -415,6 +415,8 @@
     for (const [token, result] of Object.entries(db().results)) {
       if (ids.has((result.result || result).student?.student_id)) { delete db().results[token]; results++; }
     }
+    // Consultation requests carry a phone number, so they leave with the student.
+    db().consult_leads = (db().consult_leads || []).filter((lead) => !ids.has(lead.student_id));
     return { students: ids.size, sessions, results };
   }
   function confirmId(body, id) {
@@ -548,7 +550,7 @@
         if (!['open', 'closed'].includes(body.status)) return fail(400, 'Trạng thái phải là open hoặc closed.', 'invalid_status');
         campaign.status = body.status; audit('campaign_update', campaign.id, { status: campaign.status }); D.save();
       }
-      const all = rows(); return D.ok({ campaign: campaignView(campaign, all), students: all.filter((r) => r.campaign_id === campaign.id).map(tableRow) });
+      const all = rows(); return D.ok({ campaign: campaignView(campaign, all), students: all.filter((r) => r.campaign_id === campaign.id).map(tableRow), consult_leads: (db().consult_leads || []).filter((l) => l.campaign_id === campaign.id).sort((x, y) => y.created_at - x.created_at).map(({ result_token, ...lead }) => lead) });
     }
     parts = match(/^\/api\/staff\/sessions\/([^/]+)\/result-link$/);
     if (parts && method === 'POST') {

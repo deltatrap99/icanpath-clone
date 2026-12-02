@@ -37,11 +37,22 @@ for (const grade of [4, 7, 10]) {
   let v = (await call('/api/session', 'GET', undefined, token)).data;
   assert.equal(v.section, 'U');
   assert.equal(v.band, grade === 4 ? '3-5' : grade === 7 ? '6-8' : '9-11');
+  // The clock and the questions wait for the student to press "Bắt đầu phần này".
+  assert.equal(v.started, false);
+  assert.equal(v.deadline, null);
+  assert.equal(v.item, undefined, 'No question before the section starts');
+  await assert.rejects(call('/api/session/answer', 'POST', { item_id: 'x', choice: 1 }, token), { code: 'section_not_started' });
+  await assert.rejects(call('/api/session/start-section', 'POST', { section: 'L' }, token), { code: 'not_current_item' });
+  v = (await call('/api/session/start-section', 'POST', { section: 'U' }, token)).data;
+  assert.equal(v.started, true);
   assert.ok(v.deadline > Date.now() + 175000);
+  const firstDeadline = v.deadline;
+  assert.equal((await call('/api/session/start-section', 'POST', { section: 'U' }, token)).data.deadline, firstDeadline, 'Starting twice never restarts the clock');
   await assert.rejects(call('/api/session/finish', 'POST', {}, token), { code: 'sections_remaining' });
   const ids = new Set();
   for (const [section, count] of [['U',6], ['L',8], ['R',6]]) {
     assert.equal(v.section, section);
+    if (v.started === false) v = (await call('/api/session/start-section', 'POST', { section }, token)).data;
     for (let i = 0; i < count; i++) {
       assert.ok(v.item.payload.stem);
       assert.equal(v.item.payload.options.length, 4);
@@ -55,6 +66,10 @@ for (const grade of [4, 7, 10]) {
     }
   }
   assert.equal(v.section, 'S');
+  assert.equal(v.started, false);
+  assert.equal(v.tasks, undefined, 'No speaking task before the section starts');
+  await assert.rejects(call('/api/session/speaking', 'POST', { item_id: 'x', duration_ms: 3000, audio_base64: 'YQ==' }, token), { code: 'section_not_started' });
+  v = (await call('/api/session/start-section', 'POST', { section: 'S' }, token)).data;
   assert.equal(v.tasks.length, 2);
   assert.ok(v.tasks[0].payload.text);
   assert.ok(v.tasks[1].payload.question);
@@ -63,11 +78,31 @@ for (const grade of [4, 7, 10]) {
   assert.equal(db.sessions[token].speaking[0].audio_base64, undefined, 'Do not store audio in localStorage');
   v = (await call('/api/session/advance', 'POST', { section: 'S' }, token)).data;
   assert.equal(v.section, 'W');
+  assert.equal(v.started, false);
+  v = (await call('/api/session/start-section', 'POST', { section: 'W' }, token)).data;
   assert.ok(v.tasks[0].payload.prompt);
   const text = 'My favourite food is fresh spring rolls. I prepare vegetables and noodles with my family. First we wash the vegetables. Then we cook the noodles. Finally we put everything in rice paper. This dish is healthy because it contains lots of fresh vegetables.';
   v = (await call('/api/session/answer', 'POST', { item_id: v.tasks[0].id, text }, token)).data;
   assert.equal(v.section, 'done');
   const finished = await call('/api/session/finish', 'POST', {}, token);
+  if (grade === 7) {
+    // Consultation request on a suggested product: consent is required, the declared number is used unless another one is typed.
+    const rt = finished.data.result_token;
+    const ask = (body) => D.assessmentRequest('/api/results/consult', { method: 'POST', body, headers: { 'x-result-token': rt } });
+    const product = db.results[rt].products[0].name;
+    await assert.rejects(ask({ product: 'Không có', consent: true }), { code: 'invalid_product' });
+    await assert.rejects(ask({ product }), { code: 'consent_required' });
+    await assert.rejects(ask({ product, consent: true, phone: '12345' }), { code: 'invalid_phone' });
+    await assert.rejects(D.assessmentRequest('/api/results/consult', { method: 'POST', body: { product, consent: true }, headers: { 'x-result-token': 'khong-co' } }), { code: 'unauthorized' });
+    const first = (await ask({ product, consent: true })).data;
+    assert.equal(first.phone_masked, '091 *** 678');
+    assert.equal(db.consult_leads.at(-1).phone, '0912345678', 'the declared number is used when none is typed');
+    const other = (await ask({ product, consent: true, phone: '0386 123 456' })).data;
+    assert.equal(other.phone_masked, '038 *** 456');
+    assert.equal(db.consult_leads.filter((lead) => lead.result_token === rt && lead.product === product).length, 1, 'asking again for the same product updates the request');
+    assert.equal(db.consult_leads.at(-1).phone, '0386123456');
+    assert.equal(db.consult_leads.at(-1).class_name, '7A1');
+  }
   const resultToken = finished.data.result_token;
   const result = (await D.assessmentRequest('/api/results', { headers: { 'x-result-token': resultToken } })).data.result;
   assert.equal(JSON.stringify(result.contact), JSON.stringify({ phone_masked: '091 *** 678', email_masked: 'p***@example.com' }), 'the report link carries masked contact details only');

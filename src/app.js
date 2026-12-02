@@ -234,7 +234,9 @@ async function joinPage(code) {
     setMode('site');
     return mount(h('div', { class: 'card center', style: 'max-width:520px;margin:30px auto' }, fox('study'), h('h2', {}, 'Không vào được đợt kiểm tra'), h('p', {}, e.message), h('a', { class: 'btn', href: '#/' }, 'Về trang chủ')));
   }
-  const f = { consent_agreed: !!IDENTITY?.consentGiven?.(), full_name: '', email: '', phone: '', grade: info.grades.length === 1 ? info.grades[0] : null, class_name: '', score: '', no_score: false, program: null, periods_per_week: '', hours_out: null, extra: [], exams: '', self: {}, confident: null, hardest: null, goals: [], consent_assessment: false, consent_marketing: false };
+  const f = { mic: 'idle', consent_agreed: !!IDENTITY?.consentGiven?.(), full_name: '', email: '', phone: '', grade: info.grades.length === 1 ? info.grades[0] : null, class_name: '', score: '', no_score: false, program: null, periods_per_week: '', hours_out: null, extra: [], exams: '', self: {}, confident: null, hardest: null, goals: [], consent_assessment: false, consent_marketing: false };
+  // When the school has a class list, the class is picked from it instead of typed.
+  const listedClasses = (grade) => (info.school_classes || []).filter((c) => c.grade === Number(grade)).map((c) => c.name);
   let step = 0;
   const titles = ['Thông tin tham gia', 'Việc học tiếng Anh', 'Em tự đánh giá', 'Mục tiêu & xác nhận'];
   const render = () => {
@@ -246,8 +248,10 @@ async function joinPage(code) {
         h('label', {}, 'Họ và tên học sinh'), h('input', { type: 'text', value: f.full_name, maxlength: 80, oninput: (e) => (f.full_name = e.target.value), autocomplete: 'off', placeholder: 'VD: Nguyễn Văn An' }),
         ...(info.classes && info.classes.length
           ? [h('label', {}, 'Lớp của học sinh'), chips(info.classes.map((n) => [n, n]), (n) => f.class_name === n, (n) => { f.class_name = n; f.grade = Number((/^\s*(\d{1,2})/.exec(n) || [])[1]) || f.grade; render(); })]
-          : [h('label', {}, 'Lớp (khối)'), chips(info.grades.map((g) => [g, 'Lớp ' + g]), (g) => f.grade === g, (g) => { f.grade = g; render(); }),
-            h('label', {}, 'Tên lớp (VD: 6A2)'), h('input', { type: 'text', value: f.class_name, maxlength: 20, oninput: (e) => (f.class_name = e.target.value), placeholder: 'VD: 6A2' })]),
+          : [h('label', {}, 'Lớp (khối)'), chips(info.grades.map((g) => [g, 'Lớp ' + g]), (g) => f.grade === g, (g) => { f.grade = g; if (listedClasses(g).length && !listedClasses(g).includes(f.class_name)) f.class_name = ''; render(); }),
+            ...(listedClasses(f.grade).length
+              ? [h('label', {}, 'Lớp của học sinh'), chips(listedClasses(f.grade).map((n) => [n, n]), (n) => f.class_name === n, (n) => { f.class_name = n; })]
+              : [h('label', {}, 'Tên lớp (VD: 6A2)'), h('input', { type: 'text', value: f.class_name, maxlength: 20, oninput: (e) => (f.class_name = e.target.value), placeholder: 'VD: 6A2' })])]),
         h('label', { for: 'join-email' }, 'Email liên hệ'), h('input', { type: 'text', id: 'join-email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'none', maxlength: 120, value: f.email, oninput: (e) => (f.email = e.target.value), placeholder: 'VD: phuhuynh@gmail.com' }),
         h('label', { for: 'join-phone' }, 'Số điện thoại phụ huynh'), h('input', { type: 'text', id: 'join-phone', inputmode: 'tel', autocomplete: 'tel', maxlength: 16, value: f.phone, oninput: (e) => (f.phone = e.target.value), placeholder: 'VD: 0912 345 678', 'aria-describedby': 'join-phone-help' }),
         h('p', { class: 'small muted', id: 'join-phone-help' }, 'Số điện thoại giúp hệ thống có thể đối chiếu chính xác khi trả kết quả cho đúng học sinh/ phụ huynh.'),
@@ -273,6 +277,7 @@ async function joinPage(code) {
     } else {
       body.push(h('label', {}, 'Mục tiêu học tiếng Anh của em (tối đa 2)'), chips(GOALS, (k) => f.goals.includes(k), (k) => { if (f.goals.includes(k)) f.goals = f.goals.filter((x) => x !== k); else if (f.goals.length < 2) f.goals = [...f.goals, k]; else toast('Em có thể chọn tối đa hai mục tiêu phù hợp với nhu cầu học tập của mình.'); }, 'col'),
         h('p', { class: 'muted small' }, '🎧 Em hãy chuẩn bị tai nghe hoặc loa cùng micro, rồi chọn một nơi yên tĩnh để làm bài kiểm tra trong khoảng 30 phút.'),
+        micCheck(f),
         consentBlock(f));
     }
     mount(h('div', { class: 'lesson' },
@@ -287,7 +292,7 @@ async function joinPage(code) {
         step < 3 ? h('button', { class: 'btn-lg btn-block', onclick: next }, 'Tiếp tục') : h('button', { class: 'btn-lg btn-block', id: 'start-assessment', onclick: submit }, 'Bắt đầu đánh giá'))));
   };
   const next = () => {
-    if (step === 0) { if (f.full_name.trim().length < 2) return toast('Vui lòng nhập đầy đủ họ và tên học sinh để tiếp tục.'); if (info.classes && info.classes.length && !f.class_name) return toast('Vui lòng chọn lớp của học sinh để tiếp tục.'); if (!f.grade) return toast('Vui lòng chọn khối lớp của học sinh để tiếp tục.');
+    if (step === 0) { if (f.full_name.trim().length < 2) return toast('Vui lòng nhập đầy đủ họ và tên học sinh để tiếp tục.'); if (((info.classes && info.classes.length) || listedClasses(f.grade).length) && !f.class_name) return toast('Vui lòng chọn lớp của học sinh để tiếp tục.'); if (!f.grade) return toast('Vui lòng chọn khối lớp của học sinh để tiếp tục.');
       if (!f.consent_agreed) { document.getElementById('join-consent')?.setAttribute('aria-invalid', 'true'); return toast('Vui lòng đánh dấu đồng ý trước khi tiếp tục.'); }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) return toast('Vui lòng nhập địa chỉ email hợp lệ, ví dụ phuhuynh@gmail.com.');
       if (!/^0(3|5|7|8|9)\d{8}$/.test(f.phone.replace(/[\s.\-()]/g, '').replace(/^\+?84/, '0'))) return toast('Vui lòng nhập số điện thoại di động của phụ huynh gồm 10 chữ số, bắt đầu bằng số 0.'); }
@@ -346,6 +351,7 @@ function handleTestError(e) {
     mount(h('div', { class: 'card center', style: 'max-width:520px;margin:30px auto' }, fox('study'), h('h2', {}, 'Phiên làm bài không còn hiệu lực'), h('a', { class: 'btn', href: '#/' }, 'Về trang chủ')));
     return;
   }
+  if (e.code === 'section_not_started') return refresh();
   if (e.code === 'section_time_over' || e.code === 'not_current_item') { toast('Thời gian của phần này đã kết thúc, hệ thống sẽ chuyển em sang phần tiếp theo.'); return refresh(); }
   if (e.code === 'session_completed') return finishing();
   toast(e.message);
@@ -411,7 +417,7 @@ const INTRO_KIDS = {
 const CERT_NOTE = 'Câu hỏi mô phỏng dạng bài chứng chỉ quốc tế (Cambridge, IELTS).';
 function renderTest() {
   const v = T.view;
-  if (!T.introSeen.has(v.section)) {
+  if (v.started === false) {
     const sec = v.sections.find((s) => s.key === v.section) || {};
     const kids = v.band === '3-5', idx = v.sections.indexOf(sec);
     const [title, desc, img] = (kids ? INTRO_KIDS : INTRO)[v.section];
@@ -421,12 +427,18 @@ function renderTest() {
       h('div', { class: 'lesson-body intro slide-in' }, party ? confetti() : null, IDENTITY?.sectionArt ? IDENTITY.sectionArt(h, v.section, { celebrated: party }) : fox(party ? 'cheer' : img), party ? h('p', { class: 'party' }, `Em đã hoàn thành thêm một chặng và nhận được tổng cộng ⭐ ${T.stars} sao.`) : null,
         h('div', { class: 'qmeta', style: 'justify-content:center' }, `${SK[v.section].icon} Phần ${idx + 1}/${v.sections.length}`),
         h('h2', {}, title), h('p', {}, desc), v.band === '9-11' ? h('p', { class: 'small muted' }, '🎓 ' + CERT_NOTE) : null,
-        footBar(h('span', { class: 'muted small' }, sec.max ? `Phần này có tối đa ${sec.max} câu hỏi và đồng hồ riêng để em theo dõi thời gian.` : 'Em có thể theo dõi thời gian làm bài bằng đồng hồ của phần này.'),
-          h('button', { class: 'btn-lg btn-block', onclick: () => { T.introSeen.add(v.section); renderTest(); } }, 'Bắt đầu phần này')))));
+        footBar(h('span', { class: 'muted small' }, `${sec.max ? `Phần này có tối đa ${sec.max} câu hỏi và ` : 'Phần này có '}${v.minutes} phút làm bài, đồng hồ chỉ bắt đầu chạy khi em bấm "Bắt đầu phần này".`),
+          h('button', { class: 'btn-lg btn-block', id: 'start-section', onclick: (e) => startSection(v.section, e.currentTarget) }, 'Bắt đầu phần này')))));
   }
   if (['U', 'L', 'R'].includes(v.section)) return renderMcq();
   if (v.section === 'S') return renderSpeaking();
   if (v.section === 'W') return renderWriting();
+}
+// The clock of a section starts here, on the server, when the student presses the button on the intro screen.
+async function startSection(section, button) {
+  if (button) button.disabled = true;
+  try { applyView((await api('/api/session/start-section', { method: 'POST', body: { section }, headers: authH() })).data); }
+  catch (e) { if (button) button.disabled = false; handleTestError(e); }
 }
 function renderMcq() {
   const v = T.view, it = v.item;
@@ -481,6 +493,48 @@ function renderMcq() {
   tick();
 }
 /** SPEC 12: pressing "Bắt đầu đánh giá" is the confirmation; marketing opt-in is separate and unchecked by default. */
+// Microphone check on the last declaration step. It never blocks the test, the speaking part can still be skipped.
+const MIC_TEXT = {
+  ok: 'Micro hoạt động bình thường, phần Nói có thể ghi âm ngay.',
+  quiet: 'Micro đã sẵn sàng nhưng chưa nghe thấy âm thanh. Hãy nói thử vài từ rồi kiểm tra lại, hoặc chọn đúng micro trong cài đặt của thiết bị.',
+  blocked: 'Trình duyệt đang chặn micro. Hãy bấm vào biểu tượng ổ khóa cạnh thanh địa chỉ, chọn cho phép micro rồi kiểm tra lại. Vẫn có thể làm bài và bỏ qua phần Nói.',
+  missing: 'Thiết bị chưa có micro hoặc micro chưa được kết nối. Hãy cắm micro hoặc tai nghe rồi kiểm tra lại. Vẫn có thể làm bài và bỏ qua phần Nói.',
+  unsupported: 'Trình duyệt này chưa hỗ trợ ghi âm. Hãy mở bằng Chrome hoặc Safari phiên bản mới để làm phần Nói.',
+};
+function micCheck(f) {
+  const box = h('div', { class: 'card mic-check', id: 'mic-check' });
+  const meter = h('div', { class: 'mic-meter', 'aria-hidden': 'true' }, h('span'));
+  const status = h('p', { class: 'small', id: 'mic-status', role: 'status', 'aria-live': 'polite' });
+  const button = h('button', { type: 'button', class: 'btn-blue small', id: 'mic-test' });
+  const show = () => {
+    status.textContent = f.mic === 'checking' ? 'Đang kiểm tra micro, hãy nói thử vài từ trong vài giây.' : (MIC_TEXT[f.mic] || 'Kiểm tra micro trước khi làm bài để phần Nói ghi âm được ngay.');
+    status.className = 'small' + (f.mic === 'ok' ? ' mic-ok' : ['blocked', 'missing', 'unsupported', 'quiet'].includes(f.mic) ? ' mic-warn' : '');
+    button.disabled = f.mic === 'checking';
+    button.textContent = f.mic === 'idle' ? 'Kiểm tra micro' : f.mic === 'checking' ? 'Đang kiểm tra' : 'Kiểm tra lại';
+  };
+  const run = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { f.mic = 'unsupported'; return show(); }
+    f.mic = 'checking'; show();
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) { f.mic = ['NotFoundError', 'DevicesNotFoundError', 'OverconstrainedError'].includes(e.name) ? 'missing' : 'blocked'; return show(); }
+    let peak = 0, ctx = null;
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.fftSize), until = Date.now() + 3000;
+      await new Promise((done) => { const step = () => { analyser.getByteTimeDomainData(data); const level = Math.max(...data.map((v) => Math.abs(v - 128))) / 128; peak = Math.max(peak, level); meter.firstChild.style.width = Math.min(100, Math.round(level * 400)) + '%'; if (Date.now() >= until) done(); else requestAnimationFrame(step); }; step(); });
+    } catch { peak = 1; } // metering is optional, a live stream already proves the microphone works
+    stream.getTracks().forEach((t) => t.stop()); ctx?.close?.();
+    meter.firstChild.style.width = '0%';
+    f.mic = peak >= 0.04 ? 'ok' : 'quiet'; show();
+  };
+  button.onclick = run;
+  box.append(h('b', {}, 'Kiểm tra micro'), status, meter, h('div', { class: 'row' }, button));
+  show();
+  return box;
+}
 function consentBlock(f) {
   const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   return h('section', { class: 'consent', 'aria-labelledby': 'consent-h' },
@@ -924,6 +978,10 @@ async function resultPage(token, query = new URLSearchParams()) {
     h('div', { class: 'row' }, h('input', { type: 'text', value: link, readonly: true, style: 'flex:1 1 240px', 'aria-label': 'Link báo cáo' }),
       h('button', { class: 'btn-blue', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Đường dẫn báo cáo đã được sao chép để bạn có thể chia sẻ khi cần.')) }, 'Sao chép'),
       h('button', { class: 'btn2', onclick: () => window.print() }, 'In / Lưu PDF')));
+  // A skill without a result (for example a skipped Speaking part) is named, so the report is read as based on the other skills.
+  const missing = ['L', 'R', 'S', 'W'].filter((k) => sk[k] && sk[k].theta == null && !(r.scoring_issues || []).includes(k));
+  const partialNote = scored.length && missing.length ? h('div', { class: 'card tint-yellow partial-note', id: 'partial-note' }, h('b', {}, `Báo cáo dựa trên ${scored.length} kỹ năng`),
+    h('p', { class: 'small', style: 'margin:.3em 0 0' }, `Báo cáo này dựa trên các kỹ năng ${[...scored].sort((a, b) => 'LRSW'.indexOf(a) - 'LRSW'.indexOf(b)).map((k) => SK[k].vi).join(', ')}, vì chưa có kết quả phần ${missing.map((k) => SK[k].vi).join(', ')}. Trình độ tổng thể chỉ mang tính tham khảo.`)) : null;
   const gate = window.ICanDetailRequest;
   const unlocked = !gate || gate.isUnlocked(token);
   const detailCtx = gate ? { h, token, student: r.student, contact: r.contact, mascot: (kind) => fox(kind), onUnlock: () => resultPage(token, query) } : null;
@@ -936,13 +994,22 @@ async function resultPage(token, query = new URLSearchParams()) {
     unlocked ? h('div', { class: 'center noprint' }, qrNode(link), h('div', { class: 'small muted', style: 'margin-top:4px' }, 'Quét để mở báo cáo')) : null);
   if (!unlocked) {
     // Preview only: the page stops at the overall level until the phone is verified or the teacher sends the report.
-    mount(hero, gate.gateCard(detailCtx));
+    mount(hero, partialNote, gate.gateCard(detailCtx));
     const timer = setTimeout(() => gate.autoOpen(detailCtx), 500); cleanup.push(() => clearTimeout(timer));
     return;
   }
   const path = r.learning_path;
+  // "Đăng ký nhận tư vấn": the declared number is offered first, and the consent box is never ticked in advance.
+  const consultButton = (product) => {
+    const done = () => window.ICanConsult.registered(token).includes(product);
+    const button = h('button', { type: 'button', class: done() ? 'btn2 small' : 'btn-blue small', style: 'margin-top:10px', 'data-consult': product, disabled: done(), onclick: () => window.ICanConsult.open({ h, token, product, declared: r.contact?.phone_masked || null, mascot: (kind) => fox(kind),
+      submit: async ({ phone, consent }) => (await api('/api/results/consult', { method: 'POST', body: { product, phone, consent }, headers: { 'x-result-token': token } })).data,
+      onDone: () => { button.disabled = true; button.className = 'btn2 small'; button.textContent = 'Đã đăng ký tư vấn'; } }) }, done() ? 'Đã đăng ký tư vấn' : 'Đăng ký nhận tư vấn');
+    return button;
+  };
   mount(
     hero,
+    partialNote,
     IDENTITY ? h('nav', { class: 'report-quick-nav noprint', 'aria-label': 'Các phần trong báo cáo' }, [['#abilities', 'Em đã làm được'], ['#self-vs-actual', 'Hiểu mình hơn'], ['#learning-journey', 'Lộ trình học']].filter(([id]) => id !== '#learning-journey' || path?.units?.length).map(([id, label]) => h('a', { href: '#/r/' + token + '?focus=' + (id === '#learning-journey' ? 'journey' : id.slice(1)), onclick: event => { event.preventDefault(); document.getElementById(id.slice(1))?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } }, label, IDENTITY.icon('chevron', 16)))) : null,
     IDENTITY?.activityGuide(h, 'result'),
     h('div', { class: 'grid g3' },
@@ -971,7 +1038,7 @@ async function resultPage(token, query = new URLSearchParams()) {
       stagePath(path.units.map((u, i) => ({ href: `#/learn/${u.unit}`, icon: i === 0 ? '⭐' : String(u.step), c: i === 0 ? 'var(--green)' : 'var(--blue)', cd: i === 0 ? 'var(--green-d)' : 'var(--blue-d)', aria: `Bước ${u.step}: ${u.title}`,
         title: `Bước ${u.step}: ${u.title}`, sub: `${u.level}, ${u.unit}, ${u.cefr}`, extra: h('span', { class: 'small' }, u.focus_vi) })))) : null,
     feedbackCard(r),
-    (r.products || []).length ? h('div', { class: 'card' }, h('h2', {}, 'Sản phẩm phù hợp trên ICAN'), h('div', { class: 'grid g3' }, r.products.map((p) => h('div', { class: 'card tint-blue', style: 'margin:0' }, h('b', {}, p.name), h('p', { class: 'small muted', style: 'margin:.3em 0 0' }, p.reason))))) : null,
+    (r.products || []).length ? h('div', { class: 'card' }, h('h2', {}, 'Sản phẩm phù hợp trên ICAN'), h('div', { class: 'grid g3' }, r.products.map((p) => h('div', { class: 'card tint-blue', style: 'margin:0' }, h('b', {}, p.name), h('p', { class: 'small muted', style: 'margin:.3em 0 0' }, p.reason), consultButton(p.name))))) : null,
     share,
   );
   if (IDENTITY && query.get('focus') === 'journey') requestAnimationFrame(() => document.getElementById('learning-journey')?.scrollIntoView({ block: 'start' }));
@@ -1396,7 +1463,10 @@ async function staffCampaign(body, id, me) {
         return [h('b', {}, s.full_name), s.class_name || s.grade, s.contact_phone || 'Chưa có dữ liệu', s.status === 'completed' ? h('span', { class: 'badge ok' }, 'Hoàn thành') : h('span', { class: 'badge warn' }, `Đang làm (${s.section || 'Chưa có dữ liệu'})`),
           s.cefr_overall ? (s.confidence_level === 'low' ? h('span', {}, s.cefr_overall, h('span', { class: 'small muted' }, ' (tham khảo, chưa đủ tin cậy)')) : s.cefr_overall) : 'Chưa có dữ liệu',
           confidenceCell(s), s.engagement_score != null ? h('span', { class: 'small' }, `${s.engagement_score}/100`) : 'Chưa có dữ liệu', cell];
-      })) : emptyState('Đợt kiểm tra hiện chưa có học sinh tham gia, bạn hãy gửi mã tham gia hoặc mã QR ở trên để học sinh bắt đầu làm bài.')));
+      })) : emptyState('Đợt kiểm tra hiện chưa có học sinh tham gia, bạn hãy gửi mã tham gia hoặc mã QR ở trên để học sinh bắt đầu làm bài.')),
+    h('div', { class: 'card', id: 'consult-leads' }, h('h2', {}, `Đăng ký nhận tư vấn (${(data.consult_leads || []).length})`),
+      (data.consult_leads || []).length ? tbl(['Học sinh', 'Lớp', 'Số điện thoại', 'Sản phẩm', 'Đăng ký lúc'], data.consult_leads.map((l) => [h('b', {}, l.student_name || 'Học sinh'), l.class_name || 'Chưa có dữ liệu', l.phone, l.product, new Date(l.created_at).toLocaleString('vi-VN')]))
+        : emptyState('Chưa có phụ huynh hoặc học sinh nào đăng ký nhận tư vấn từ đợt này.')));
 }
 const CONF_VI = { high: ['Cao', 'ok'], medium: ['Trung bình', 'warn'], low: ['Chưa đủ tin cậy', 'bad'] };
 const EV_VI = { good: 'Đủ', partial: 'Một phần', insufficient: 'Thiếu' };

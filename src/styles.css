@@ -419,3 +419,11 @@ body .detail-dialog button.detail-option:hover,body .detail-dialog button.detail
 .identity-consent input[aria-invalid=true]{outline:3px solid var(--red);outline-offset:2px}
 .identity-consent a{text-decoration:underline}
 .identity-option2 .identity-join .identity-consent,.identity-option2 .identity-consent{font-weight:500;font-size:14px;color:var(--ink)}
+
+/* Microphone check on the last declaration step. */
+.mic-check{margin:14px 0}
+.mic-check p{margin:6px 0}
+.mic-meter{height:8px;border-radius:99px;background:var(--polar);border:1px solid var(--line);overflow:hidden;margin:8px 0}
+.mic-meter span{display:block;height:100%;width:0;background:var(--green);transition:width .08s linear}
+.mic-ok{color:var(--green-t);font-weight:700}
+.mic-warn{color:var(--orange-t);font-weight:700}
