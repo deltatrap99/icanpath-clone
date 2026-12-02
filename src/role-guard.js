@@ -4,15 +4,18 @@
 (() => {
   'use strict';
   const STUDENT_KEY = 'ip_role_student';
+  const SESSION_KEY = 'ip_session';
   const STUDENT_HOURS = 2;
   const LABELS = { student: 'học sinh', school: 'nhà trường hoặc giáo viên', staff: 'nhân viên GE' };
   const demo = () => window.ICanDemo;
   const storage = () => { try { return window.localStorage; } catch { return null; } };
-  const roleOfRoute = part => ({ join: 'student', test: 'student', r: 'student', learn: 'student', 'school-portal': 'school', staff: 'staff' })[part] || null;
+  // The sample report is open to every visitor, so it never belongs to a role.
+  const roleOfRoute = (part, id) => (part === 'r' && id === 'demo-result' ? null : ({ join: 'student', test: 'student', r: 'student', learn: 'student', 'school-portal': 'school', staff: 'staff' })[part]) || null;
   const isActive = role => {
     if (role === 'school') return !!window.ICanSchoolService?.session();
     if (role === 'staff') return !!demo()?.db?.me;
-    if (role === 'student') return Number(storage()?.getItem(STUDENT_KEY)) > Date.now();
+    // A visitor only counts as a signed-in student while this browser holds a student's test session.
+    if (role === 'student') return Number(storage()?.getItem(STUDENT_KEY)) > Date.now() && !!storage()?.getItem(SESSION_KEY);
     return false;
   };
   const active = () => ['school', 'staff', 'student'].filter(isActive);

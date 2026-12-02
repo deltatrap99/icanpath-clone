@@ -22,6 +22,15 @@ assert.equal(roles.roleOfRoute('school-portal'), 'school');
 assert.equal(roles.roleOfRoute('staff'), 'staff');
 assert.equal(roles.roleOfRoute('dieu-khoan'), null, 'legal pages are open to every role');
 assert.equal(roles.conflict(null), null);
+assert.equal(roles.roleOfRoute('r', 'demo-result'), null, 'the sample report belongs to no role');
+assert.equal(roles.roleOfRoute('r', 'some-token'), 'student');
+
+// Marking a student without a test session on this device signs nobody in, for example after reading a result link or the sample report.
+roles.markStudent();
+assert.deepEqual([...roles.active()], []);
+assert.equal(roles.conflict('school'), null);
+assert.equal(roles.conflict('staff'), null);
+roles.signOut('student');
 
 // A school account blocks the student and staff areas until it signs out.
 service.login('chuyenhungyen', 'demo123');
@@ -35,6 +44,7 @@ assert.equal(service.session(), null);
 assert.equal(roles.conflict('student'), null);
 
 // A student on this tab blocks the school and staff areas, and signing out of the student role clears the flag only.
+memory.set('ip_session', 'session-token');
 roles.markStudent();
 assert.equal(roles.conflict('school'), 'student');
 assert.equal(roles.conflict('staff'), 'student');

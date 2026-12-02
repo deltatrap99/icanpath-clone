@@ -140,7 +140,7 @@ function router() {
     'school-portal': () => IDENTITY?.schoolPortal ? IDENTITY.schoolPortal.render({ h, mount, query: q, onRoute: router, registerCleanup: fn => cleanup.push(fn) }) : home(),
     'dieu-khoan': () => legalPage('dieu-khoan'), 'chinh-sach-du-lieu': () => legalPage('chinh-sach-du-lieu'),
   };
-  const wantedRole = window.ICanRoles?.roleOfRoute(parts[0]);
+  const wantedRole = window.ICanRoles?.roleOfRoute(parts[0], parts[1]);
   const heldRole = window.ICanRoles?.conflict(wantedRole);
   shownHeld = heldRole || null;
   if (heldRole) return roleSwitchPage(heldRole, wantedRole);
@@ -154,8 +154,8 @@ let shownHeld = null;
 // Another tab signed in or out of a role, so this tab re-checks whether the current page is still allowed.
 window.addEventListener('storage', (event) => {
   if (!window.ICanRoles?.keys.includes(event.key) && event.key !== 'icanpath_clone_v1') return;
-  const part = (location.hash.slice(1).split('?')[0].split('/').filter(Boolean)[0]) || '';
-  if ((window.ICanRoles.conflict(window.ICanRoles.roleOfRoute(part)) || null) !== shownHeld) router();
+  const [part = '', id] = location.hash.slice(1).split('?')[0].split('/').filter(Boolean);
+  if ((window.ICanRoles.conflict(window.ICanRoles.roleOfRoute(part, id)) || null) !== shownHeld) router();
 });
 const ROLE_HOME = { student: '#/', school: '#/school-portal', staff: '#/staff' };
 function roleSwitchPage(held, wanted) {
@@ -979,7 +979,8 @@ async function resultPage(token, query = new URLSearchParams()) {
   }
   localStorage.setItem(LS.result, token);
   sessionStorage.setItem('ip_result_tok', token);
-  window.ICanRoles?.markStudent();
+  // Reading a result link or the sample report does not sign anyone in, only a student with a test session on this device counts.
+  if (token !== 'demo-result' && sessionToken()) window.ICanRoles?.markStudent();
   setBand(bandOf(r.student.grade));
   const link = publicLink('/r/' + token);
   const sk = r.skills;
